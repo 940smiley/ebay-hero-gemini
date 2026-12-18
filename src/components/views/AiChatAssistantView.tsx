@@ -85,7 +85,10 @@ Feel free to attach an image or ask any question!`,
 
       const res = await fetch('/api/chat', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ebay-hero',
+        },
         body: JSON.stringify({
           messages: historyPayload,
           model: aiSettings.geminiModel,
@@ -154,8 +157,10 @@ Feel free to attach an image or ask any question!`,
             onChange={(e) => updateAiSettings({ geminiModel: e.target.value as any })}
             className="bg-transparent text-slate-200 font-medium focus:outline-none cursor-pointer"
           >
-            <option value="gemini-3.8-flash" className="bg-slate-900 text-white">Gemini 3.8 Flash (Default)</option>
-            <option value="gemini-3.1-pro-preview" className="bg-slate-900 text-white">Gemini 3.1 Pro (Deep Thinking)</option>
+            <option value="gemini-4-hydrogen" className="bg-slate-900 text-white">Gemini 4 Hydrogen (Default)</option>
+            <option value="gemini-4-neon" className="bg-slate-900 text-white">Gemini 4 Neon (High Accuracy)</option>
+            <option value="gemini-4-carbon" className="bg-slate-900 text-white">Gemini 4 Carbon (Deep Reasoning)</option>
+            <option value="gemini-3.5-flash-lite" className="bg-slate-900 text-white">Gemini 3.5 Flash-Lite (Fast)</option>
           </select>
 
           <label className="flex items-center gap-1.5 text-slate-400 cursor-pointer">

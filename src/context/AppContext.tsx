@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, useTransition } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useRef, useTransition } from 'react';
 import { User } from 'firebase/auth';
 import { 
   ImageItem, 
@@ -131,6 +131,35 @@ const AppContext = createContext<AppContextType | undefined>(undefined);
 
 const STORAGE_KEY = 'ebay_hero_gemini_state_v1';
 
+const LEGACY_GEMINI_MODELS: Record<string, AiSettings['geminiModel']> = {
+  'gemini-3.8-flash': 'gemini-4-hydrogen',
+  'gemini-3.6-flash': 'gemini-4-hydrogen',
+  'gemini-3.1-pro-preview': 'gemini-4-neon',
+  'gemini-2.5-flash': 'gemini-4-hydrogen',
+  'gemini-2.5-pro': 'gemini-4-neon',
+};
+
+const VALID_GEMINI_MODELS = new Set<AiSettings['geminiModel']>([
+  'gemini-4-hydrogen',
+  'gemini-4-neon',
+  'gemini-4-carbon',
+  'gemini-3.5-flash-lite',
+]);
+
+function normalizeSavedAiSettings(raw: Partial<AiSettings> | null | undefined): AiSettings {
+  const mappedModel = raw?.geminiModel
+    ? LEGACY_GEMINI_MODELS[raw.geminiModel] ||
+      (VALID_GEMINI_MODELS.has(raw.geminiModel) ? raw.geminiModel : 'gemini-4-hydrogen')
+    : 'gemini-4-hydrogen';
+  return {
+    provider: 'gemini',
+    geminiModel: mappedModel,
+    enableThinking: raw?.enableThinking ?? true,
+    thinkingLevel: raw?.thinkingLevel || 'HIGH',
+    batchConcurrency: Math.max(1, Math.min(6, Number(raw?.batchConcurrency) || 2)),
+  };
+}
+
 const deduplicateItems = (rawItems: ImageItem[]): ImageItem[] => {
   const seen = new Set<string>();
   const clean: ImageItem[] = [];
@@ -164,34 +193,47 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [activeTab, setActiveTab] = useState<AppContextType['activeTab']>('dashboard');
   const [, startTransition] = useTransition();
 
-  const [aiSettings, setAiSettings] = useState<AiSettings>({
-    provider: 'gemini',
-    geminiModel: 'gemini-3.8-flash',
-    enableThinking: true,
-    thinkingLevel: 'HIGH',
-    localEndpoint: 'http://127.0.0.1:11434',
-    localModelName: 'qwen2.5-vl:7b',
-    batchConcurrency: 2,
+  const [aiSettings, setAiSettings] = useState<AiSettings>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY + '_ai');
+      if (saved) return normalizeSavedAiSettings(JSON.parse(saved));
+    } catch {}
+    return normalizeSavedAiSettings(null);
   });
 
-  const [driveConfig, setDriveConfig] = useState<DriveSyncConfig>({
-    mode: 'stream',
-    platform: 'windows',
-    detectedPath: 'G:\\My Drive',
-    customPath: 'C:\\Users\\Seller\\My Drive\\Inventory',
-    activePath: 'G:\\My Drive',
-    libraryName: 'Primary eBay Collectibles Vault',
-    autoSyncEnabled: true,
+  const [driveConfig, setDriveConfig] = useState<DriveSyncConfig>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY + '_drive');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      mode: 'stream',
+      platform: 'windows',
+      detectedPath: 'G:\\My Drive',
+      customPath: 'C:\\Users\\Seller\\My Drive\\Inventory',
+      activePath: 'G:\\My Drive',
+      libraryName: 'Primary eBay Collectibles Vault',
+      autoSyncEnabled: true,
+    };
   });
 
-  const [folderRule, setFolderRule] = useState<FolderRule>({
-    pattern: 'Inventory/{Category}/{Subcategory}',
-    caseStyle: 'UPPER_SNAKE',
-    numberPadding: 3,
-    prefixYear: true,
-    preserveExtension: true,
-    sanitizeChars: true,
+  const [folderRule, setFolderRule] = useState<FolderRule>(() => {
+    try {
+      const saved = localStorage.getItem(STORAGE_KEY + '_folder_rule');
+      if (saved) return JSON.parse(saved);
+    } catch {}
+    return {
+      pattern: 'Inventory/{Category}/{Subcategory}',
+      caseStyle: 'UPPER_SNAKE',
+      numberPadding: 3,
+      prefixYear: true,
+      preserveExtension: true,
+      sanitizeChars: true,
+    };
   });
+
+  const pauseRequestedRef = useRef(false);
+  const batchRunningRef = useRef(false);
 
   const [batchProgress, setBatchProgress] = useState<BatchProgress>({
     jobId: 'job-default',
@@ -274,6 +316,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       localStorage.setItem(STORAGE_KEY + '_audit', JSON.stringify(auditLogs));
     } catch {}
   }, [auditLogs]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY + '_ai', JSON.stringify(aiSettings));
+    } catch {}
+  }, [aiSettings]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY + '_drive', JSON.stringify(driveConfig));
+    } catch {}
+  }, [driveConfig]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(STORAGE_KEY + '_folder_rule', JSON.stringify(folderRule));
+    } catch {}
+  }, [folderRule]);
 
   // Methods for Item Groups
   const updateItemGroup = (id: string, updates: Partial<InventoryItemGroup>) => {
@@ -417,23 +477,33 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setSelectedIds(prev => new Set([...prev, item.id]));
   };
 
+  const mergeDuplicateCandidates = (allItems: ImageItem[]) => {
+    const detected = detectDuplicates(allItems);
+    setDuplicateCandidates(prev => {
+      const prevStatusById = new Map(prev.map(d => [d.id, d.status]));
+      return detected.map(d => ({
+        ...d,
+        status: prevStatusById.get(d.id) || d.status,
+      }));
+    });
+  };
+
   const addItems = (newItems: ImageItem[]) => {
+    let mergedSnapshot: ImageItem[] = [];
     setItems(prev => {
       const map = new Map<string, ImageItem>();
-      // Preserve existing items first
       for (const item of prev) {
         if (item && item.id) map.set(item.id, item);
       }
-      // Upsert new items
       for (const item of newItems) {
         if (item && item.id) map.set(item.id, item);
       }
-      const merged = Array.from(map.values());
-      setTimeout(() => {
-        setDuplicateCandidates(detectDuplicates(merged));
-      }, 50);
-      return merged;
+      mergedSnapshot = Array.from(map.values());
+      return mergedSnapshot;
     });
+    if (mergedSnapshot.length > 0) {
+      mergeDuplicateCandidates(mergedSnapshot);
+    }
     setSelectedIds(prev => {
       const next = new Set(prev);
       newItems.forEach(i => {
@@ -520,10 +590,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setAuditLogs([]);
   };
 
-  // Live Batch Analysis Engine with Checkpoint recovery
+  // Live Batch Analysis Engine with Checkpoint recovery & real pause/concurrency support
   const startBatchAnalysis = async () => {
+    if (batchRunningRef.current) return;
     const unanalyzed = items.filter(it => it.status === 'pending');
     if (unanalyzed.length === 0) return;
+
+    batchRunningRef.current = true;
+    pauseRequestedRef.current = false;
 
     setBatchProgress({
       jobId: `job-${Date.now()}`,
@@ -537,21 +611,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       checkpointIndex: 0,
     });
 
-    let currentCheckpoint = 0;
+    let nextIndex = 0;
+    const concurrency = Math.max(1, Math.min(6, aiSettings.batchConcurrency || 2));
 
-    for (let i = 0; i < unanalyzed.length; i++) {
-      const item = unanalyzed[i];
+    const analyzeOne = async (item: ImageItem, idx: number) => {
       setBatchProgress(prev => ({
         ...prev,
         currentFilename: item.originalName,
-        checkpointIndex: i,
+        checkpointIndex: Math.max(prev.checkpointIndex, idx),
       }));
 
       updateItem(item.id, { status: 'analyzing' });
 
       try {
         let base64ToSend = item.previewUrl || '';
-        // If previewUrl is a blob URL (from local file picker), read blob as base64 in browser
         if (base64ToSend.startsWith('blob:')) {
           try {
             const blobRes = await fetch(base64ToSend);
@@ -568,27 +641,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         }
 
         const opId = logger.generateId('batch-ai');
-        logger.info('Gemini Vision', 'batch_analyze_item_start', `Analyzing item ${item.originalName} (${i + 1}/${unanalyzed.length})`, {
+        logger.info('Gemini Vision', 'batch_analyze_item_start', `Analyzing item ${item.originalName} (${idx + 1}/${unanalyzed.length})`, {
           operationId: opId,
-          details: { itemId: item.id, mimeType: item.mimeType },
+          details: { itemId: item.id, mimeType: item.mimeType, model: aiSettings.geminiModel },
         });
 
         const assetId = item.id.replace(/^(drive|photos)-/, '');
 
         const response = await fetch('/api/ai/analyze', {
           method: 'POST',
-          headers: { 
+          headers: {
             'Content-Type': 'application/json',
-            'X-Requested-With': 'ebay-hero'
+            'X-Requested-With': 'ebay-hero',
           },
           body: JSON.stringify({
             imageBase64: base64ToSend,
             assetId,
             mimeType: item.mimeType,
             originalFilename: item.originalName,
-            provider: aiSettings.provider,
-            model: aiSettings.provider === 'gemini' ? aiSettings.geminiModel : aiSettings.localModelName,
+            provider: 'gemini',
+            model: aiSettings.geminiModel,
             enableThinking: aiSettings.enableThinking,
+            thinkingLevel: aiSettings.thinkingLevel,
           }),
         });
 
@@ -606,14 +680,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
             ebayDraft: analysis.ebayDraft,
           });
 
-          logger.info('Gemini Vision', 'batch_analyze_item_success', `Analysis succeeded for ${item.originalName}`, {
-            operationId: opId,
-            details: {
-              category: analysis.category,
-              proposedName,
-              hasEbayDraft: Boolean(analysis.ebayDraft),
-            },
-          });
+          if (analysis.fallbackReason) {
+            logger.warn('Gemini Vision', 'batch_analyze_fallback', `Fallback heuristic used for ${item.originalName}: ${analysis.fallbackReason}`, {
+              operationId: opId,
+            });
+          } else {
+            logger.info('Gemini Vision', 'batch_analyze_item_success', `Analysis succeeded for ${item.originalName}`, {
+              operationId: opId,
+              details: {
+                category: analysis.category,
+                proposedName,
+                hasEbayDraft: Boolean(analysis.ebayDraft),
+              },
+            });
+          }
 
           setBatchProgress(prev => ({
             ...prev,
@@ -631,7 +711,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
               originalPath: item.originalPath,
               newPath: proposedFolder,
               status: 'success',
-              performedBy: `Gemini Vision (${aiSettings.geminiModel})`,
+              performedBy: analysis.fallbackReason
+                ? 'Gemini Heuristic Fallback'
+                : `Gemini Vision (${aiSettings.geminiModel})`,
             },
             ...prev,
           ]);
@@ -654,18 +736,31 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           failed: prev.failed + 1,
         }));
       }
+    };
 
-      currentCheckpoint = i + 1;
+    try {
+      const workers = Array.from({ length: Math.min(concurrency, unanalyzed.length) }, async () => {
+        while (!pauseRequestedRef.current) {
+          const idx = nextIndex++;
+          if (idx >= unanalyzed.length) break;
+          await analyzeOne(unanalyzed[idx], idx);
+        }
+      });
+      await Promise.all(workers);
+    } finally {
+      batchRunningRef.current = false;
+      const paused = pauseRequestedRef.current && nextIndex < unanalyzed.length;
+      setBatchProgress(prev => ({
+        ...prev,
+        inProgress: false,
+        isPaused: paused,
+        checkpointIndex: Math.min(nextIndex, unanalyzed.length),
+      }));
     }
-
-    setBatchProgress(prev => ({
-      ...prev,
-      inProgress: false,
-      checkpointIndex: currentCheckpoint,
-    }));
   };
 
   const pauseBatchAnalysis = () => {
+    pauseRequestedRef.current = true;
     setBatchProgress(prev => ({ ...prev, isPaused: true, inProgress: false }));
   };
 
@@ -696,7 +791,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const res = await fetch('/api/scripts/generate', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'ebay-hero',
+        },
         body: JSON.stringify(payload),
       });
 

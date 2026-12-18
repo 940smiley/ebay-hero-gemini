@@ -566,9 +566,9 @@ export const INITIAL_SAMPLE_GROUPS = [
     category: 'Coins & Bullion',
     subcategory: 'Morgan Dollars',
     estimatedCondition: 'Gem Mint / PSA 10 Candidate' as const,
-    primaryImageId: 'item-004',
+    primaryImageId: 'item-005',
     imageAssignments: [
-      { imageId: 'item-004', role: 'front' as const, order: 0, includedInEbayDraft: true },
+      { imageId: 'item-005', role: 'front' as const, order: 0, includedInEbayDraft: true },
     ],
     confidenceScore: 99,
     autoGrouped: true,

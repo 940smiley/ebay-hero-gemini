@@ -191,11 +191,16 @@ export async function rollbackFileOps(payload: {
 // ==========================================
 export async function getEbayStatus() {
   return apiRequest<{
-    connected: boolean;
+    isConfigured: boolean;
     environment: 'sandbox' | 'production';
-    hasCredentials: boolean;
-    tokenValid: boolean;
-    lastConnectedAt?: string;
+    clientIdConfigured: boolean;
+    hasDevId: boolean;
+    hasRuName: boolean;
+    hasUserOAuth: boolean;
+    tokenExpiresIn: number | null;
+    lastConnectedAt: string | null;
+    lastValidatedAt: string | null;
+    templatesCount: number;
   }>('/api/ebay/status');
 }
 
@@ -271,7 +276,14 @@ export async function downloadEbayCsv(rows: any[], filename?: string): Promise<v
 export async function getPlugins() {
   return apiRequest<{
     plugins: Array<{
-      manifest: any;
+      id: string;
+      name: string;
+      version: string;
+      description: string;
+      author: string;
+      icon: string;
+      category: string;
+      enabledByDefault: boolean;
       enabled: boolean;
       customFieldsCount: number;
     }>;
@@ -280,12 +292,35 @@ export async function getPlugins() {
 }
 
 export async function togglePlugin(id: string, enabled: boolean) {
-  return apiRequest(`/api/plugins/${id}/toggle`, {
+  return apiRequest<{
+    id: string;
+    enabled: boolean;
+    plugins: Array<{
+      id: string;
+      name: string;
+      version: string;
+      description: string;
+      author: string;
+      icon: string;
+      category: string;
+      enabledByDefault: boolean;
+      enabled: boolean;
+      customFieldsCount: number;
+    }>;
+    activeCustomFields: any[];
+  }>(`/api/plugins/${id}/toggle`, {
     method: 'POST',
     body: JSON.stringify({ enabled }),
   });
 }
 
 export async function getPluginDiagnostics() {
-  return apiRequest<{ diagnostics: any[] }>('/api/plugins/diagnostics');
+  return apiRequest<{
+    diagnostics: Array<{
+      pluginId: string;
+      name: string;
+      status: 'ok' | 'warning' | 'error';
+      message: string;
+    }>;
+  }>('/api/plugins/diagnostics');
 }

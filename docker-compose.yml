@@ -20,7 +20,7 @@ services:
       POSTGRES_PASSWORD: ${DB_PASSWORD:-secure_vault_password_2026}
     volumes:
       - pgdata:/var/lib/postgresql/data
-      - ./server/databaseSchema.ts:/docker-entrypoint-initdb.d/init.sql:ro
+      - ./server/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     ports:
       - "5432:5432"
     restart: unless-stopped

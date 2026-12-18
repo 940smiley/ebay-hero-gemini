@@ -121,11 +121,9 @@ export const RenamePreviewView: React.FC = () => {
       });
     } catch (e: any) {
       console.error('FileOps execution failed:', e);
-      // Graceful fallback to local simulated rename
-      await executeApprovedRenamesLocally();
       setNotification({
-        type: 'success',
-        message: 'Renames staged and updated locally in staging manifest.',
+        type: 'error',
+        message: `Execution failed: ${e?.message || 'Unable to reach FileOps service.'}`,
       });
     } finally {
       setIsExecuting(false);
@@ -138,9 +136,10 @@ export const RenamePreviewView: React.FC = () => {
     setNotification(null);
     try {
       const rolledBack = await rollbackFileOps({ manifest: lastManifest });
+      const restoredCount = rolledBack.restoredCount ?? rolledBack.rollbackLog?.filter((r: { restored: boolean }) => r.restored).length ?? 0;
       setNotification({
         type: 'success',
-        message: `Rollback completed: ${rolledBack.restoredCount} files restored to their original paths.`,
+        message: `Rollback completed: ${restoredCount} files restored to their original paths.`,
       });
       setLastManifest(null);
     } catch (e: any) {

@@ -1,38 +1,99 @@
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
 
-// Initialize Gemini client with proper User-Agent header as required
+export const DEFAULT_GEMINI_MODEL = 'gemini-4-hydrogen';
+
+const LEGACY_MODEL_MAP: Record<string, string> = {
+  'gemini-3.8-flash': 'gemini-4-hydrogen',
+  'gemini-3.6-flash': 'gemini-4-hydrogen',
+  'gemini-3.7-flash': 'gemini-4-hydrogen',
+  'gemini-3-flash-preview': 'gemini-4-hydrogen',
+  'gemini-3.1-pro-preview': 'gemini-4-neon',
+  'gemini-3-pro-preview': 'gemini-4-neon',
+  'gemini-2.5-flash': 'gemini-4-hydrogen',
+  'gemini-2.5-pro': 'gemini-4-neon',
+  'gemini-2.5-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-3.1-flash-lite': 'gemini-3.5-flash-lite',
+  'gemini-4-argon': 'gemini-4-carbon',
+};
+
+export function normalizeGeminiModel(model?: string): string {
+  const trimmed = (model || '').trim();
+  if (!trimmed) return DEFAULT_GEMINI_MODEL;
+  return LEGACY_MODEL_MAP[trimmed] || trimmed;
+}
+
+export function escapeHtml(value: string): string {
+  return String(value)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+export function parseRasterImageInput(
+  imageInput?: string,
+  fallbackMimeType = 'image/jpeg'
+): { mimeType: string; data: string } | null {
+  if (!imageInput || typeof imageInput !== 'string') return null;
+  const trimmed = imageInput.trim();
+  if (!trimmed) return null;
+
+  // Inline SVG placeholders (used in sample data) are not raster images for Vision inlineData
+  if (/^data:image\/svg\+xml/i.test(trimmed)) {
+    return null;
+  }
+
+  const dataUrlMatch = trimmed.match(/^data:([^;,]+);base64,(.+)$/s);
+  if (dataUrlMatch) {
+    const mimeType = dataUrlMatch[1].toLowerCase();
+    if (!mimeType.startsWith('image/') || mimeType === 'image/svg+xml') {
+      return null;
+    }
+    return { mimeType, data: dataUrlMatch[2].trim() };
+  }
+
+  if (trimmed.startsWith('data:') || trimmed.startsWith('http://') || trimmed.startsWith('https://') || trimmed.startsWith('/api/')) {
+    return null;
+  }
+
+  const safeMime = fallbackMimeType.toLowerCase().startsWith('image/') && fallbackMimeType !== 'image/svg+xml'
+    ? fallbackMimeType
+    : 'image/jpeg';
+  return { mimeType: safeMime, data: trimmed };
+}
+
 const getGeminiClient = () => {
   const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
-    console.warn("GEMINI_API_KEY environment variable is not defined.");
+    throw new Error("GEMINI_API_KEY environment variable is not defined.");
   }
-  return new GoogleGenAI({
-    apiKey: apiKey || "dummy-key",
-    httpOptions: {
-      headers: {
-        'User-Agent': 'aistudio-build',
-      },
-    },
-  });
+  return new GoogleGenAI({ apiKey });
 };
 
 export interface VisionAnalysisRequest {
   imageBase64: string;
   mimeType: string;
   originalFilename: string;
-  model?: 'gemini-3.8-flash' | 'gemini-3.1-pro-preview';
+  model?: string;
   enableThinking?: boolean;
+  thinkingLevel?: 'HIGH' | 'MEDIUM' | 'LOW' | 'MINIMAL';
   folderConvention?: string;
   caseStyle?: string;
 }
 
 export async function analyzeImageWithGemini(req: VisionAnalysisRequest) {
   const apiKey = process.env.GEMINI_API_KEY;
-  const modelName = req.model || 'gemini-3.8-flash';
+  const modelName = normalizeGeminiModel(req.model);
 
   if (!apiKey) {
     // Return structured intelligent heuristic if API key is pending
     return generateFallbackAnalysis(req.originalFilename);
+  }
+
+  const raster = parseRasterImageInput(req.imageBase64, req.mimeType);
+  if (!raster) {
+    return generateFallbackAnalysis(req.originalFilename, 'No raster image bytes provided for vision analysis');
   }
 
   const ai = getGeminiClient();
@@ -122,17 +183,22 @@ Format response STRICTLY as valid JSON matching this schema:
   }
 }`;
 
-  const cleanBase64 = req.imageBase64.replace(/^data:image\/\w+;base64,/, '');
-
   try {
     const config: any = {
       systemInstruction: "You are the leading eBay and collectibles inventory intelligence engine. Return clean, valid JSON only.",
       responseMimeType: "application/json",
     };
 
-    if (req.enableThinking && modelName === 'gemini-3.1-pro-preview') {
+    if (req.enableThinking) {
       config.thinkingConfig = {
-        thinkingLevel: ThinkingLevel.HIGH,
+        thinkingLevel:
+          req.thinkingLevel === 'LOW'
+            ? ThinkingLevel.LOW
+            : req.thinkingLevel === 'MEDIUM'
+            ? ThinkingLevel.MEDIUM
+            : req.thinkingLevel === 'MINIMAL'
+            ? ThinkingLevel.MINIMAL
+            : ThinkingLevel.HIGH,
       };
     }
 
@@ -142,8 +208,8 @@ Format response STRICTLY as valid JSON matching this schema:
         parts: [
           {
             inlineData: {
-              mimeType: req.mimeType || 'image/jpeg',
-              data: cleanBase64,
+              mimeType: raster.mimeType,
+              data: raster.data,
             },
           },
           {
@@ -182,7 +248,7 @@ Format response STRICTLY as valid JSON matching this schema:
 
 export async function askGeminiChat(
   history: Array<{ role: 'user' | 'model'; content: string }>,
-  model: 'gemini-3.8-flash' | 'gemini-3.1-pro-preview' = 'gemini-3.8-flash',
+  model: string = DEFAULT_GEMINI_MODEL,
   enableThinking: boolean = false,
   imageAttachment?: { mimeType: string; data: string }
 ) {
@@ -194,6 +260,7 @@ export async function askGeminiChat(
   }
 
   const ai = getGeminiClient();
+  const modelName = normalizeGeminiModel(model);
 
   try {
     const systemInstruction = `You are 'Hero Gemini', the ultimate AI appraiser, inventory manager, and eBay Powerseller consultant.
@@ -210,19 +277,23 @@ Be concise, authoritative, friendly, and practical.`;
       systemInstruction,
     };
 
-    if (enableThinking && model === 'gemini-3.1-pro-preview') {
+    if (enableThinking) {
       config.thinkingConfig = {
         thinkingLevel: ThinkingLevel.HIGH,
       };
     }
 
+    const rasterAttachment = imageAttachment
+      ? parseRasterImageInput(imageAttachment.data, imageAttachment.mimeType)
+      : null;
+
     const contents: any[] = history.map((msg, index) => {
       const parts: any[] = [{ text: msg.content }];
-      if (index === history.length - 1 && imageAttachment) {
+      if (index === history.length - 1 && rasterAttachment) {
         parts.unshift({
           inlineData: {
-            mimeType: imageAttachment.mimeType,
-            data: imageAttachment.data.replace(/^data:image\/\w+;base64,/, ''),
+            mimeType: rasterAttachment.mimeType,
+            data: rasterAttachment.data,
           },
         });
       }
@@ -233,7 +304,7 @@ Be concise, authoritative, friendly, and practical.`;
     });
 
     const response = await ai.models.generateContent({
-      model,
+      model: modelName,
       contents,
       config,
     });
@@ -366,13 +437,13 @@ function generateFallbackAnalysis(originalFilename: string, errorMessage?: strin
       format: "FixedPrice",
       shippingPreset: "USPS Ground Advantage with Bubble Mailer + Top Loader ($4.95)",
       descriptionHtml: `<div style="font-family: Arial, sans-serif; max-width: 800px; margin: 0 auto; padding: 20px; border: 1px solid #e2e8f0; border-radius: 8px;">
-        <h1 style="color: #1e293b; font-size: 22px;">${titleCandidate}</h1>
+        <h1 style="color: #1e293b; font-size: 22px;">${escapeHtml(titleCandidate)}</h1>
         <p style="color: #64748b; font-size: 14px;">Authentic item inspected and cataloged by eBay Hero Gemini Edition.</p>
         <div style="background: #f8fafc; padding: 15px; border-radius: 6px; margin: 20px 0;">
           <h3 style="margin-top: 0; color: #0f172a;">Item Specifics:</h3>
           <ul style="line-height: 1.8; color: #334155;">
-            <li><strong>Brand / Manufacturer:</strong> ${brand}</li>
-            <li><strong>Category:</strong> ${category} - ${subcategory}</li>
+            <li><strong>Brand / Manufacturer:</strong> ${escapeHtml(brand)}</li>
+            <li><strong>Category:</strong> ${escapeHtml(category)} - ${escapeHtml(subcategory)}</li>
             <li><strong>Condition:</strong> Near Mint (Inspected)</li>
             <li><strong>Packaging:</strong> Shipped in rigid sleeve / reinforced box</li>
           </ul>
@@ -390,7 +461,7 @@ export interface MarketInsightsRequest {
   imageBase64?: string;
   mimeType?: string;
   originalFilename?: string;
-  model?: 'gemini-3.8-flash' | 'gemini-3.1-pro-preview';
+  model?: string;
   enableThinking?: boolean;
   collectibleDetails?: {
     title?: string;
@@ -406,16 +477,16 @@ export interface MarketInsightsRequest {
 
 export async function analyzeMarketInsightsWithGemini(req: MarketInsightsRequest) {
   const apiKey = process.env.GEMINI_API_KEY;
-  const modelName = req.model || 'gemini-3.8-flash';
+  const modelName = normalizeGeminiModel(req.model);
   const originalFilename = req.originalFilename || 'collectible_item.jpg';
   const details = req.collectibleDetails || {};
+  const raster = parseRasterImageInput(req.imageBase64, req.mimeType);
 
-  if (!apiKey || !req.imageBase64) {
+  if (!apiKey || !raster) {
     return generateFallbackMarketInsights(originalFilename, details);
   }
 
   const ai = getGeminiClient();
-  const cleanBase64 = req.imageBase64.replace(/^data:image\/[a-z0-9.+]+;base64,/, '');
 
   const prompt = `You are the eBay Market Insights Intelligence Engine powered by Gemini Vision.
 You are evaluating the provided image of a collectible to provide real-world eBay pricing recommendations grounded in historical eBay sold data, Terapeak completed listings, PSA/BGS auction records, and market velocity metrics.
@@ -507,7 +578,7 @@ Return STRICT JSON matching this schema:
       responseMimeType: "application/json",
     };
 
-    if (req.enableThinking && modelName === 'gemini-3.1-pro-preview') {
+    if (req.enableThinking) {
       config.thinkingConfig = {
         thinkingLevel: ThinkingLevel.HIGH,
       };
@@ -519,8 +590,8 @@ Return STRICT JSON matching this schema:
         parts: [
           {
             inlineData: {
-              mimeType: req.mimeType || 'image/jpeg',
-              data: cleanBase64,
+              mimeType: raster.mimeType,
+              data: raster.data,
             },
           },
           {
@@ -660,8 +731,8 @@ export function generateFallbackMarketInsights(
       condition: "Near Mint (NM 7-8)",
       format: "Buy It Now" as const,
       bidsCount: 0,
-      source: "eBay Completed",
-      isVerified: true,
+      source: "Estimated Comp",
+      isVerified: false,
     },
     {
       title: `${title} - Clean Surface Sharp Corners`,
@@ -670,8 +741,8 @@ export function generateFallbackMarketInsights(
       format: "Auction" as const,
       bidsCount: 14,
       condition: "Near Mint (NM 7)",
-      source: "eBay Completed",
-      isVerified: true,
+      source: "Estimated Comp",
+      isVerified: false,
     },
     {
       title: `${title} - PSA 9 Mint High Eye Appeal`,
@@ -680,8 +751,8 @@ export function generateFallbackMarketInsights(
       format: "Buy It Now" as const,
       bidsCount: 0,
       condition: "PSA 9 Mint",
-      source: "eBay Completed",
-      isVerified: true,
+      source: "Estimated Comp",
+      isVerified: false,
     },
     {
       title: `${title} - Raw Authentic Fast Ship`,
@@ -690,8 +761,8 @@ export function generateFallbackMarketInsights(
       format: "Auction" as const,
       bidsCount: 19,
       condition: "Excellent-Mint (EX-MT 6)",
-      source: "eBay Completed",
-      isVerified: true,
+      source: "Estimated Comp",
+      isVerified: false,
     },
     {
       title: `${title} - Top Loader Sleeve Protected`,
@@ -700,8 +771,8 @@ export function generateFallbackMarketInsights(
       format: "Best Offer Accepted" as const,
       bidsCount: 0,
       condition: "Near Mint (NM 7)",
-      source: "eBay Completed",
-      isVerified: true,
+      source: "Estimated Comp",
+      isVerified: false,
     },
   ];
 

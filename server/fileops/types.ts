@@ -44,6 +44,7 @@ export interface OperationManifest {
   rejectedCount: number;
   executedCount: number;
   failedCount: number;
+  restoredCount?: number;
   rollbackLog: Array<{
     originalPath: string;
     movedPath: string;

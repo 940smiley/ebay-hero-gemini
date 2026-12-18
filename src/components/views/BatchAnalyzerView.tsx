@@ -119,61 +119,35 @@ export const BatchAnalyzerView: React.FC = () => {
           </p>
         </div>
 
-        {/* Engine Settings Toolbar */}
+        {/* Engine Settings Toolbar (100% Gemini Powered) */}
         <div className="flex flex-wrap items-center gap-3 bg-slate-900 p-2 rounded-xl border border-slate-800">
-          {/* Provider Selector */}
           <div className="flex items-center gap-2 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 text-xs">
             <Brain className="w-3.5 h-3.5 text-amber-400" />
+            <span className="text-slate-300 font-bold uppercase text-[11px]">Google Gemini</span>
+          </div>
+
+          <div className="flex items-center gap-2 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 text-xs">
             <select
-              value={aiSettings.provider}
-              onChange={(e) => updateAiSettings({ provider: e.target.value as any })}
-              className="bg-transparent text-slate-200 font-bold focus:outline-none cursor-pointer uppercase text-[11px]"
+              value={aiSettings.geminiModel}
+              onChange={(e) => updateAiSettings({ provider: 'gemini', geminiModel: e.target.value as any })}
+              className="bg-transparent text-slate-200 font-medium focus:outline-none cursor-pointer"
             >
-              <option value="gemini" className="bg-slate-900 text-white">Google Gemini</option>
-              <option value="ollama" className="bg-slate-900 text-white">Ollama Local</option>
-              <option value="openai" className="bg-slate-900 text-white">OpenAI / Compatible</option>
+              <option value="gemini-4-hydrogen" className="bg-slate-900 text-white">Gemini 4 Hydrogen (Recommended)</option>
+              <option value="gemini-4-neon" className="bg-slate-900 text-white">Gemini 4 Neon (High Accuracy)</option>
+              <option value="gemini-4-carbon" className="bg-slate-900 text-white">Gemini 4 Carbon (Deep Reasoning)</option>
+              <option value="gemini-3.5-flash-lite" className="bg-slate-900 text-white">Gemini 3.5 Flash-Lite (High Volume)</option>
             </select>
           </div>
 
-          {/* Gemini Model */}
-          {aiSettings.provider === 'gemini' && (
-            <>
-              <div className="flex items-center gap-2 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 text-xs">
-                <select
-                  value={aiSettings.geminiModel}
-                  onChange={(e) => updateAiSettings({ geminiModel: e.target.value as any })}
-                  className="bg-transparent text-slate-200 font-medium focus:outline-none cursor-pointer"
-                >
-                  <option value="gemini-3.8-flash" className="bg-slate-900 text-white">Gemini 3.8 Flash (Fast & Scalable)</option>
-                  <option value="gemini-3.1-pro-preview" className="bg-slate-900 text-white">Gemini 3.1 Pro (Deep Reasoning)</option>
-                </select>
-              </div>
-
-              <label className="flex items-center gap-2 text-xs text-slate-300 px-3 py-1 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={aiSettings.enableThinking}
-                  onChange={(e) => updateAiSettings({ enableThinking: e.target.checked })}
-                  className="rounded bg-slate-950 border-slate-700 text-amber-500 focus:ring-0"
-                />
-                <span>Thinking Mode</span>
-              </label>
-            </>
-          )}
-
-          {/* Local Provider Identifier */}
-          {aiSettings.provider !== 'gemini' && (
-            <div className="flex items-center gap-2 px-3 py-1 bg-slate-950 rounded-lg border border-slate-800 text-xs">
-              <span className="text-slate-400 text-[10px]">Model:</span>
-              <input
-                type="text"
-                value={aiSettings.localModelName}
-                onChange={(e) => updateAiSettings({ localModelName: e.target.value })}
-                placeholder="e.g. qwen2.5-vl:7b"
-                className="bg-transparent text-white font-mono text-xs w-32 focus:outline-none"
-              />
-            </div>
-          )}
+          <label className="flex items-center gap-2 text-xs text-slate-300 px-3 py-1 cursor-pointer">
+            <input
+              type="checkbox"
+              checked={aiSettings.enableThinking}
+              onChange={(e) => updateAiSettings({ enableThinking: e.target.checked })}
+              className="rounded bg-slate-950 border-slate-700 text-amber-500 focus:ring-0"
+            />
+            <span>Thinking Mode</span>
+          </label>
 
           <div className="h-4 w-px bg-slate-800" />
 

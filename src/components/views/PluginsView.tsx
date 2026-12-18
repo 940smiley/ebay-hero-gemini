@@ -17,15 +17,23 @@ import {
   AlertTriangle
 } from 'lucide-react';
 import { getPlugins, togglePlugin, getPluginDiagnostics } from '../../services/api.ts';
-import { PluginManifest, CustomFieldDefinition, PluginDiagnosticItem } from '../../types/index.ts';
+import { CustomFieldDefinition, PluginDiagnosticItem } from '../../types/index.ts';
+
+interface ListedPlugin {
+  id: string;
+  name: string;
+  version: string;
+  description: string;
+  author: string;
+  icon: string;
+  category: string;
+  enabledByDefault: boolean;
+  enabled: boolean;
+  customFieldsCount: number;
+}
 
 export const PluginsView: React.FC = () => {
-  const [plugins, setPlugins] = useState<Array<{
-    manifest: PluginManifest;
-    enabled: boolean;
-    customFieldsCount: number;
-    customFields?: CustomFieldDefinition[];
-  }>>([]);
+  const [plugins, setPlugins] = useState<ListedPlugin[]>([]);
   const [activeFields, setActiveFields] = useState<CustomFieldDefinition[]>([]);
   const [diagnostics, setDiagnostics] = useState<PluginDiagnosticItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -125,39 +133,33 @@ export const PluginsView: React.FC = () => {
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            {diagnostics.map((diag) => (
-              <div
-                key={diag.id}
-                className={`p-4 rounded-xl border text-xs ${
-                  diag.healthy
-                    ? 'border-emerald-500/30 bg-emerald-500/5 text-slate-200'
-                    : 'border-rose-500/30 bg-rose-500/5 text-slate-200'
-                }`}
-              >
-                <div className="flex items-center justify-between font-bold mb-1">
-                  <span>{diag.name} ({diag.version})</span>
-                  {diag.healthy ? (
-                    <span className="text-emerald-400 flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5" /> Healthy
-                    </span>
-                  ) : (
-                    <span className="text-rose-400 flex items-center gap-1">
-                      <XCircle className="w-3.5 h-3.5" /> Issues Found
-                    </span>
-                  )}
+            {diagnostics.map((diag) => {
+              const isHealthy = diag.status === 'ok';
+              return (
+                <div
+                  key={diag.pluginId}
+                  className={`p-4 rounded-xl border text-xs ${
+                    isHealthy
+                      ? 'border-emerald-500/30 bg-emerald-500/5 text-slate-200'
+                      : 'border-rose-500/30 bg-rose-500/5 text-slate-200'
+                  }`}
+                >
+                  <div className="flex items-center justify-between font-bold mb-1">
+                    <span>{diag.name}</span>
+                    {isHealthy ? (
+                      <span className="text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="w-3.5 h-3.5" /> Healthy
+                      </span>
+                    ) : (
+                      <span className="text-rose-400 flex items-center gap-1">
+                        <XCircle className="w-3.5 h-3.5" /> {diag.status.toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-slate-400 text-[11px]">{diag.message}</p>
                 </div>
-                <p className="text-slate-400 text-[11px]">
-                  Status: <strong>{diag.enabled ? 'Enabled' : 'Disabled'}</strong> • Custom Fields: {diag.fieldsCount}
-                </p>
-                {diag.issues.length > 0 && (
-                  <ul className="mt-2 space-y-1 text-rose-300 text-[11px]">
-                    {diag.issues.map((iss, i) => (
-                      <li key={i}>• {iss}</li>
-                    ))}
-                  </ul>
-                )}
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
       )}
@@ -192,12 +194,12 @@ export const PluginsView: React.FC = () => {
         ) : (
           <div className="space-y-4">
             {plugins.map((plugin) => {
-              const isExpanded = expandedPlugin === plugin.manifest.id;
-              const isToggling = togglingId === plugin.manifest.id;
+              const isExpanded = expandedPlugin === plugin.id;
+              const isToggling = togglingId === plugin.id;
 
               return (
                 <div
-                  key={plugin.manifest.id}
+                  key={plugin.id}
                   className={`bg-slate-900 border rounded-2xl overflow-hidden transition-all ${
                     plugin.enabled ? 'border-slate-800 hover:border-slate-700' : 'border-slate-800/60 opacity-75'
                   }`}
@@ -206,7 +208,7 @@ export const PluginsView: React.FC = () => {
                   <div className="p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
                     <div className="flex items-start gap-4">
                       <div className="p-3 rounded-xl bg-slate-950 border border-slate-800 text-amber-400 flex-shrink-0">
-                        {plugin.manifest.id === 'stamplicity' ? (
+                        {plugin.id === 'stamplicity' ? (
                           <Stamp className="w-6 h-6 text-amber-400" />
                         ) : (
                           <CreditCard className="w-6 h-6 text-indigo-400" />
@@ -214,19 +216,19 @@ export const PluginsView: React.FC = () => {
                       </div>
                       <div>
                         <div className="flex items-center gap-2.5">
-                          <h4 className="text-base font-bold text-white">{plugin.manifest.name}</h4>
+                          <h4 className="text-base font-bold text-white">{plugin.name}</h4>
                           <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-800 text-slate-400">
-                            v{plugin.manifest.version}
+                            v{plugin.version}
                           </span>
                           <span className="text-[11px] px-2 py-0.5 rounded bg-slate-800/80 text-amber-300 font-medium capitalize">
-                            {plugin.manifest.category}
+                            {plugin.category}
                           </span>
                         </div>
                         <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-                          {plugin.manifest.description}
+                          {plugin.description}
                         </p>
                         <p className="text-[11px] text-slate-500 mt-1">
-                          Author: <strong className="text-slate-400">{plugin.manifest.author}</strong>
+                          Author: <strong className="text-slate-400">{plugin.author}</strong>
                         </p>
                       </div>
                     </div>
@@ -234,7 +236,7 @@ export const PluginsView: React.FC = () => {
                     {/* Enable Toggle Button */}
                     <div className="flex items-center gap-3">
                       <button
-                        onClick={() => handleToggle(plugin.manifest.id, plugin.enabled)}
+                        onClick={() => handleToggle(plugin.id, plugin.enabled)}
                         disabled={isToggling}
                         className={`px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-2 ${
                           plugin.enabled
@@ -253,7 +255,7 @@ export const PluginsView: React.FC = () => {
                       </button>
 
                       <button
-                        onClick={() => setExpandedPlugin(isExpanded ? null : plugin.manifest.id)}
+                        onClick={() => setExpandedPlugin(isExpanded ? null : plugin.id)}
                         className="p-2 rounded-xl bg-slate-950 border border-slate-800 text-slate-400 hover:text-white cursor-pointer"
                         title={isExpanded ? 'Collapse Details' : 'Expand Details'}
                       >
@@ -269,10 +271,10 @@ export const PluginsView: React.FC = () => {
                       <div>
                         <h5 className="text-xs font-bold text-slate-300 uppercase tracking-wider mb-2.5 flex items-center gap-1.5">
                           <Tag className="w-3.5 h-3.5 text-amber-400" />
-                          <span>Specialty Metadata Fields ({plugin.manifest.id === 'stamplicity' ? 7 : 7} attributes)</span>
+                          <span>Specialty Metadata Fields ({plugin.customFieldsCount} attributes)</span>
                         </h5>
                         <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-                          {plugin.manifest.id === 'stamplicity' ? (
+                          {plugin.id === 'stamplicity' ? (
                             <>
                               <div className="p-2.5 rounded-lg bg-slate-900 border border-slate-800">
                                 <div className="font-semibold text-slate-200">Scott Catalogue Number</div>
@@ -337,7 +339,7 @@ export const PluginsView: React.FC = () => {
                           <span>Active Vision Prompt Extension</span>
                         </div>
                         <p className="text-slate-400 text-[11px] leading-relaxed">
-                          {plugin.manifest.id === 'stamplicity'
+                          {plugin.id === 'stamplicity'
                             ? 'Injected prompt directs Gemini to analyze perforation per 2cm, Scott catalog identification numbers, centering margins, gum hinge marks, and cancel marks.'
                             : 'Injected prompt directs Gemini to detect grading slabs (PSA red border, BGS gold label, CGC blue/white banner), extract cert numbers from barcodes/labels, and identify card parallels (Prizm, Refractor, Holo).'}
                         </p>

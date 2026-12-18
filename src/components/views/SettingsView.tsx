@@ -20,45 +20,13 @@ import { DiagnosticHealthCheck } from '../diagnostics/DiagnosticHealthCheck.tsx'
 import { DiagnosticConsole } from '../diagnostics/DiagnosticConsole.tsx';
 
 export const SettingsView: React.FC = () => {
-  const { 
-    aiSettings, 
-    updateAiSettings, 
-    driveConfig, 
-    updateDriveConfig, 
+  const {
+    aiSettings,
+    updateAiSettings,
+    driveConfig,
+    updateDriveConfig,
     detectDrivePaths,
-    folderRule,
-    updateFolderRule,
-    googleUser,
-    googleAccessToken,
-    signInWithGoogle,
-    signOutWithGoogle,
-    exportCatalogToGoogleSheets,
-    openDrivePickerForImport
   } = useApp();
-
-  const [testingEndpoint, setTestingEndpoint] = useState(false);
-  const [testResult, setTestResult] = useState<{ success: boolean; message: string } | null>(null);
-
-  const testLocalEndpoint = async () => {
-    setTestingEndpoint(true);
-    setTestResult(null);
-    try {
-      const res = await fetch('/api/local-ai/test', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          endpoint: aiSettings.localEndpoint,
-          model: aiSettings.localModelName,
-        }),
-      });
-      const data = await res.json();
-      setTestResult(data);
-    } catch (e: any) {
-      setTestResult({ success: false, message: e.message || 'Connection test failed' });
-    } finally {
-      setTestingEndpoint(false);
-    }
-  };
 
   return (
     <div className="p-8 max-w-5xl mx-auto space-y-8">
@@ -71,123 +39,93 @@ export const SettingsView: React.FC = () => {
           </span>
         </h2>
         <p className="text-xs text-slate-400 mt-1">
-          Configure Gemini vision settings, local Ollama / Qwen endpoints, Google Drive for Desktop paths, and automated naming conventions.
+          Configure Google Gemini 4 vision models, thinking depth, Google Workspace connections, eBay integration, and Drive sync paths.
         </p>
       </div>
 
       <div className="space-y-6">
-        {/* 1. AI Provider Selection */}
+        {/* 1. Gemini AI Model Selection */}
         <div className="bg-slate-900 border border-slate-800 rounded-2xl p-6 space-y-5">
           <div className="flex items-center justify-between">
             <h3 className="text-sm font-bold text-white flex items-center gap-2">
               <Brain className="w-4 h-4 text-amber-400" />
-              <span>Vision AI Engine & Multimodal Providers</span>
+              <span>Google Gemini Multimodal Engine</span>
             </h3>
             <span className="text-xs text-slate-400">
-              Active: <strong className="text-amber-300 uppercase">{aiSettings.provider}</strong>
+              Active Model: <strong className="text-amber-300 font-mono">{aiSettings.geminiModel}</strong>
             </span>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs">
             {[
-              { id: 'gemini', title: 'Google Gemini', desc: 'Gemini 3.8 Flash & 3.1 Pro with High Thinking', badge: 'Cloud / High Res' },
-              { id: 'ollama', title: 'Ollama Local', desc: 'Local models (e.g., LLaVA, Qwen-VL, Granite)', badge: 'Local Host' },
-              { id: 'qwen', title: 'Alibaba Qwen-VL', desc: 'Qwen 2.5 Vision multimodal models', badge: 'Cloud / Local' },
-              { id: 'openai', title: 'OpenAI-Compatible', desc: 'Custom local proxy or self-hosted vLLM', badge: 'Custom URL' },
-            ].map((prov) => (
+              { id: 'gemini-4-hydrogen', title: 'Gemini 4 Hydrogen', desc: 'Fast, balanced daily driver for multimodal card & item cataloging', badge: 'Recommended' },
+              { id: 'gemini-4-neon', title: 'Gemini 4 Neon', desc: 'Frontier-level intelligence with fast end-to-end completion', badge: 'High Accuracy' },
+              { id: 'gemini-4-carbon', title: 'Gemini 4 Carbon', desc: 'Maximum reasoning depth for complex grading & flaw analysis', badge: 'Deep Reasoning' },
+              { id: 'gemini-3.5-flash-lite', title: 'Gemini 3.5 Flash-Lite', desc: 'Lowest-cost high-throughput model for huge photo batches', badge: 'High Throughput' },
+            ].map((modelOpt) => (
               <div
-                key={prov.id}
-                onClick={() => updateAiSettings({ provider: prov.id as any })}
+                key={modelOpt.id}
+                onClick={() => updateAiSettings({ provider: 'gemini', geminiModel: modelOpt.id as any })}
                 className={`p-3.5 rounded-xl border cursor-pointer transition-all ${
-                  aiSettings.provider === prov.id
+                  aiSettings.geminiModel === modelOpt.id
                     ? 'border-amber-500 bg-amber-500/10 text-white'
                     : 'border-slate-800 bg-slate-950/60 text-slate-400 hover:border-slate-700'
                 }`}
               >
                 <div className="flex items-center justify-between font-bold">
-                  <span>{prov.title}</span>
-                  {aiSettings.provider === prov.id && <Check className="w-4 h-4 text-amber-400" />}
+                  <span>{modelOpt.title}</span>
+                  {aiSettings.geminiModel === modelOpt.id && <Check className="w-4 h-4 text-amber-400" />}
                 </div>
-                <p className="text-[11px] text-slate-400 mt-1">{prov.desc}</p>
+                <p className="text-[11px] text-slate-400 mt-1">{modelOpt.desc}</p>
                 <span className="inline-block mt-2 text-[10px] px-2 py-0.5 rounded bg-slate-900 border border-slate-800 text-slate-300 font-medium">
-                  {prov.badge}
+                  {modelOpt.badge}
                 </span>
               </div>
             ))}
           </div>
 
-          {/* Gemini Specific Controls */}
-          {aiSettings.provider === 'gemini' && (
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-3 border-t border-slate-800/80 text-xs">
-              <div className="space-y-1.5">
-                <label className="text-slate-300 font-semibold">Gemini Vision Model:</label>
-                <select
-                  value={aiSettings.geminiModel}
-                  onChange={(e) => updateAiSettings({ geminiModel: e.target.value as any })}
-                  className="w-full bg-slate-950 border border-slate-700 text-white rounded-lg p-2.5 text-xs focus:outline-none"
-                >
-                  <option value="gemini-3.8-flash">gemini-3.8-flash (Recommended: Low Latency & High Accuracy)</option>
-                  <option value="gemini-3.1-pro-preview">gemini-3.1-pro-preview (Complex Reasoning & Thinking)</option>
-                </select>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 pt-3 border-t border-slate-800/80 text-xs">
+            <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800">
+              <div>
+                <span className="font-semibold text-slate-200 block">Thinking Mode</span>
+                <span className="text-[11px] text-slate-400">Enables reasoning for subtle card flaws & grades</span>
               </div>
-
-              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-950/60 border border-slate-800">
-                <div>
-                  <span className="font-semibold text-slate-200 block">High Thinking Mode</span>
-                  <span className="text-[11px] text-slate-400">Enables chain-of-thought analysis for subtle card flaws</span>
-                </div>
-                <input
-                  type="checkbox"
-                  checked={aiSettings.enableThinking}
-                  onChange={(e) => updateAiSettings({ enableThinking: e.target.checked })}
-                  className="rounded bg-slate-900 border-slate-700 text-amber-500 w-4 h-4"
-                />
-              </div>
+              <input
+                type="checkbox"
+                checked={aiSettings.enableThinking}
+                onChange={(e) => updateAiSettings({ enableThinking: e.target.checked })}
+                className="rounded bg-slate-900 border-slate-700 text-amber-500 w-4 h-4"
+              />
             </div>
-          )}
 
-          {/* Local AI Endpoint Controls */}
-          {(aiSettings.provider === 'ollama' || aiSettings.provider === 'qwen' || aiSettings.provider === 'openai') && (
-            <div className="space-y-3 pt-3 border-t border-slate-800/80 text-xs">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <label className="text-slate-300 font-semibold">Local Endpoint URL:</label>
-                  <input
-                    type="text"
-                    value={aiSettings.localEndpoint}
-                    onChange={(e) => updateAiSettings({ localEndpoint: e.target.value })}
-                    placeholder="http://127.0.0.1:11434"
-                    className="w-full bg-slate-950 border border-slate-700 text-white font-mono rounded-lg p-2 text-xs focus:outline-none"
-                  />
-                </div>
-                <div className="space-y-1">
-                  <label className="text-slate-300 font-semibold">Model Identifier:</label>
-                  <input
-                    type="text"
-                    value={aiSettings.localModelName}
-                    onChange={(e) => updateAiSettings({ localModelName: e.target.value })}
-                    placeholder="qwen2.5-vl:7b or llava:13b"
-                    className="w-full bg-slate-950 border border-slate-700 text-white font-mono rounded-lg p-2 text-xs focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              <div className="flex items-center gap-3">
-                <button
-                  onClick={testLocalEndpoint}
-                  disabled={testingEndpoint}
-                  className="px-3.5 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold cursor-pointer border border-slate-700"
-                >
-                  {testingEndpoint ? 'Testing Connection...' : 'Ping Local Provider'}
-                </button>
-                {testResult && (
-                  <span className={`text-xs ${testResult.success ? 'text-emerald-400' : 'text-amber-400'}`}>
-                    {testResult.message}
-                  </span>
-                )}
-              </div>
+            <div className="space-y-1.5">
+              <label className="text-slate-300 font-semibold">Thinking Level:</label>
+              <select
+                value={aiSettings.thinkingLevel}
+                disabled={!aiSettings.enableThinking}
+                onChange={(e) => updateAiSettings({ thinkingLevel: e.target.value as any })}
+                className="w-full bg-slate-950 border border-slate-700 text-white rounded-lg p-2.5 text-xs focus:outline-none disabled:opacity-50"
+              >
+                <option value="HIGH">HIGH (Deep flaw & slab inspection)</option>
+                <option value="MEDIUM">MEDIUM (Balanced reasoning)</option>
+                <option value="LOW">LOW (Fast structured extraction)</option>
+                <option value="MINIMAL">MINIMAL (Lowest latency)</option>
+              </select>
             </div>
-          )}
+
+            <div className="space-y-1.5">
+              <label className="text-slate-300 font-semibold">Batch Concurrency:</label>
+              <select
+                value={aiSettings.batchConcurrency}
+                onChange={(e) => updateAiSettings({ batchConcurrency: Number(e.target.value) })}
+                className="w-full bg-slate-950 border border-slate-700 text-white rounded-lg p-2.5 text-xs focus:outline-none"
+              >
+                <option value={1}>1 worker (Sequential)</option>
+                <option value={2}>2 workers (Balanced)</option>
+                <option value={4}>4 workers (Fast batch)</option>
+              </select>
+            </div>
+          </div>
         </div>
 
         {/* 2. Google Workspace Cloud Authentication */}

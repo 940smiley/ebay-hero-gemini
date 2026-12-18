@@ -15,13 +15,29 @@ export interface ScriptGenerationOptions {
   backupBeforeRename: boolean;
 }
 
+function stripControls(val: string): string {
+  return String(val ?? '').replace(/[\r\n\0]/g, ' ');
+}
+
+function psSingleQuote(val: string): string {
+  return `'${stripControls(val).replace(/'/g, "''")}'`;
+}
+
+function shSingleQuote(val: string): string {
+  return `'${stripControls(val).replace(/'/g, "'\\''")}'`;
+}
+
+function batSafe(val: string): string {
+  return stripControls(val).replace(/["%!<>&|^]/g, '_');
+}
+
 export function generateScriptBundle(options: ScriptGenerationOptions) {
   const { baseDirectory, items, createDestinationFolders } = options;
   const timestamp = new Date().toISOString();
 
   // Normalize base dir with forward slashes for cross-platform, backslashes for powershell/batch
-  const normBaseWin = baseDirectory.replace(/\//g, '\\');
-  const normBaseUnix = baseDirectory.replace(/\\/g, '/');
+  const normBaseWin = stripControls(baseDirectory).replace(/\//g, '\\');
+  const normBaseUnix = stripControls(baseDirectory).replace(/\\/g, '/');
 
   // 1. PowerShell (.ps1)
   const psLines: string[] = [
@@ -33,11 +49,11 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `# Google Drive Desktop Safe: Yes (Compatible with Stream and Mirror Modes)`,
     `# ==============================================================================`,
     `$ErrorActionPreference = "Stop"`,
-    `$BaseDir = "${normBaseWin}"`,
-    `$LogFile = Join-Path $BaseDir "rename_log.json"`,
+    `$BaseDir = ${psSingleQuote(normBaseWin)}`,
+    `$LogFile = Join-Path $BaseDir 'rename_log.json'`,
     `Write-Host ">>> Starting eBay Hero reorganization in: $BaseDir" -ForegroundColor Cyan`,
     ``,
-    `if (-not (Test-Path -Path $BaseDir)) {`,
+    `if (-not (Test-Path -LiteralPath $BaseDir)) {`,
     `    Write-Error "Base directory does not exist: $BaseDir"`,
     `    exit 1`,
     `}`,
@@ -47,35 +63,38 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
   ];
 
   items.forEach((item, idx) => {
-    const destDir = item.targetFolder.replace(/\//g, '\\');
-    const oldRel = item.relativeOldPath.replace(/\//g, '\\');
-    const newName = item.proposedName;
+    const destDir = stripControls(item.targetFolder).replace(/\//g, '\\');
+    const oldRel = stripControls(item.relativeOldPath).replace(/\//g, '\\');
+    const newName = stripControls(item.proposedName);
+    const collisionName = newName.includes('.')
+      ? newName.replace(/\.([^.]+)$/, '_COLLISION_RESOLVED.$1')
+      : `${newName}_COLLISION_RESOLVED`;
 
-    psLines.push(`Write-Host "[$(${idx + 1})/${items.length}] Processing: ${item.originalName} -> ${newName}" -ForegroundColor Yellow`);
-    psLines.push(`$SourcePath = Join-Path $BaseDir "${oldRel}"`);
-    psLines.push(`$TargetDir  = Join-Path $BaseDir "${destDir}"`);
-    psLines.push(`$TargetPath = Join-Path $TargetDir "${newName}"`);
+    psLines.push(`Write-Host ${psSingleQuote(`[${idx + 1}/${items.length}] Processing: ${stripControls(item.originalName)} -> ${newName}`)} -ForegroundColor Yellow`);
+    psLines.push(`$SourcePath = Join-Path $BaseDir ${psSingleQuote(oldRel)}`);
+    psLines.push(`$TargetDir  = Join-Path $BaseDir ${psSingleQuote(destDir)}`);
+    psLines.push(`$TargetPath = Join-Path $TargetDir ${psSingleQuote(newName)}`);
     psLines.push(``);
-    psLines.push(`if (Test-Path -Path $SourcePath) {`);
+    psLines.push(`if (Test-Path -LiteralPath $SourcePath) {`);
     if (createDestinationFolders) {
-      psLines.push(`    if (-not (Test-Path -Path $TargetDir)) {`);
+      psLines.push(`    if (-not (Test-Path -LiteralPath $TargetDir)) {`);
       psLines.push(`        New-Item -ItemType Directory -Force -Path $TargetDir | Out-Null`);
       psLines.push(`    }`);
     }
-    psLines.push(`    if (Test-Path -Path $TargetPath) {`);
+    psLines.push(`    if (Test-Path -LiteralPath $TargetPath) {`);
     psLines.push(`        Write-Warning "Collision detected! Destination already exists: $TargetPath"`);
-    psLines.push(`        $TargetPath = Join-Path $TargetDir "${newName.replace(/\.([^.]+)$/, '_COLLISION_RESOLVED.$1')}"`);
+    psLines.push(`        $TargetPath = Join-Path $TargetDir ${psSingleQuote(collisionName)}`);
     psLines.push(`    }`);
-    psLines.push(`    Move-Item -Path $SourcePath -Destination $TargetPath -Force`);
-    psLines.push(`    $OperationsLog += [PSCustomObject]@{ Id="${item.id}"; Original="$SourcePath"; New="$TargetPath"; Status="Success"; Time=(Get-Date).ToString("o") }`);
+    psLines.push(`    Move-Item -LiteralPath $SourcePath -Destination $TargetPath -Force`);
+    psLines.push(`    $OperationsLog += [PSCustomObject]@{ Id=${psSingleQuote(item.id)}; Original=$SourcePath; New=$TargetPath; Status='Success'; Time=(Get-Date).ToString('o') }`);
     psLines.push(`} else {`);
     psLines.push(`    Write-Warning "Source file not found: $SourcePath"`);
-    psLines.push(`    $OperationsLog += [PSCustomObject]@{ Id="${item.id}"; Original="$SourcePath"; New="$TargetPath"; Status="MissingSource"; Time=(Get-Date).ToString("o") }`);
+    psLines.push(`    $OperationsLog += [PSCustomObject]@{ Id=${psSingleQuote(item.id)}; Original=$SourcePath; New=$TargetPath; Status='MissingSource'; Time=(Get-Date).ToString('o') }`);
     psLines.push(`}`);
     psLines.push(``);
   });
 
-  psLines.push(`$OperationsLog | ConvertTo-Json -Depth 4 | Set-Content -Path $LogFile -Encoding UTF8`);
+  psLines.push(`$OperationsLog | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $LogFile -Encoding UTF8`);
   psLines.push(`Write-Host ">>> Reorganization complete! Audit log written to: $LogFile" -ForegroundColor Green`);
 
   const powershell = psLines.join('\r\n');
@@ -87,22 +106,22 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `# Generated: ${timestamp}`,
     `# ==============================================================================`,
     `$ErrorActionPreference = "Continue"`,
-    `$BaseDir = "${normBaseWin}"`,
+    `$BaseDir = ${psSingleQuote(normBaseWin)}`,
     `Write-Host ">>> Rolling back eBay Hero changes in: $BaseDir" -ForegroundColor Magenta`,
     ``,
   ];
 
-  items.slice().reverse().forEach((item, idx) => {
-    const destDir = item.targetFolder.replace(/\//g, '\\');
-    const oldRel = item.relativeOldPath.replace(/\//g, '\\');
-    const newName = item.proposedName;
+  items.slice().reverse().forEach((item) => {
+    const destDir = stripControls(item.targetFolder).replace(/\//g, '\\');
+    const oldRel = stripControls(item.relativeOldPath).replace(/\//g, '\\');
+    const newName = stripControls(item.proposedName);
 
-    psRollbackLines.push(`$CurrentPath  = Join-Path (Join-Path $BaseDir "${destDir}") "${newName}"`);
-    psRollbackLines.push(`$OriginalPath = Join-Path $BaseDir "${oldRel}"`);
-    psRollbackLines.push(`if (Test-Path -Path $CurrentPath) {`);
+    psRollbackLines.push(`$CurrentPath  = Join-Path (Join-Path $BaseDir ${psSingleQuote(destDir)}) ${psSingleQuote(newName)}`);
+    psRollbackLines.push(`$OriginalPath = Join-Path $BaseDir ${psSingleQuote(oldRel)}`);
+    psRollbackLines.push(`if (Test-Path -LiteralPath $CurrentPath) {`);
     psRollbackLines.push(`    $OrigDir = Split-Path $OriginalPath -Parent`);
-    psRollbackLines.push(`    if (-not (Test-Path -Path $OrigDir)) { New-Item -ItemType Directory -Force -Path $OrigDir | Out-Null }`);
-    psRollbackLines.push(`    Move-Item -Path $CurrentPath -Destination $OriginalPath -Force`);
+    psRollbackLines.push(`    if (-not (Test-Path -LiteralPath $OrigDir)) { New-Item -ItemType Directory -Force -Path $OrigDir | Out-Null }`);
+    psRollbackLines.push(`    Move-Item -LiteralPath $CurrentPath -Destination $OriginalPath -Force`);
     psRollbackLines.push(`    Write-Host "Reverted: $CurrentPath -> $OriginalPath" -ForegroundColor Gray`);
     psRollbackLines.push(`}`);
   });
@@ -118,7 +137,7 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `# Generated: ${timestamp}`,
     `# ==============================================================================`,
     `set -e`,
-    `BASE_DIR="${normBaseUnix}"`,
+    `BASE_DIR=${shSingleQuote(normBaseUnix)}`,
     `LOG_FILE="\${BASE_DIR}/rename_log.json"`,
     `echo ">>> Starting reorganization in: \${BASE_DIR}"`,
     ``,
@@ -130,19 +149,19 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
   ];
 
   items.forEach((item, idx) => {
-    const destDir = item.targetFolder.replace(/\\/g, '/');
-    const oldRel = item.relativeOldPath.replace(/\\/g, '/');
-    const newName = item.proposedName;
+    const destDir = stripControls(item.targetFolder).replace(/\\/g, '/');
+    const oldRel = stripControls(item.relativeOldPath).replace(/\\/g, '/');
+    const newName = stripControls(item.proposedName);
 
-    bashLines.push(`echo "[$(( ${idx + 1} ))/${items.length}] Moving: ${item.originalName} -> ${newName}"`);
-    bashLines.push(`SOURCE="\${BASE_DIR}/${oldRel}"`);
-    bashLines.push(`TARGET_DIR="\${BASE_DIR}/${destDir}"`);
-    bashLines.push(`TARGET="\${TARGET_DIR}/${newName}"`);
+    bashLines.push(`printf '%s\\n' ${shSingleQuote(`[${idx + 1}/${items.length}] Moving: ${stripControls(item.originalName)} -> ${newName}`)}`);
+    bashLines.push(`SOURCE="\${BASE_DIR}/"${shSingleQuote(oldRel)}`);
+    bashLines.push(`TARGET_DIR="\${BASE_DIR}/"${shSingleQuote(destDir)}`);
+    bashLines.push(`TARGET="\${TARGET_DIR}/"${shSingleQuote(newName)}`);
     bashLines.push(`mkdir -p "\${TARGET_DIR}"`);
     bashLines.push(`if [ -f "\${SOURCE}" ]; then`);
     bashLines.push(`    mv -f "\${SOURCE}" "\${TARGET}"`);
     bashLines.push(`else`);
-    bashLines.push(`    echo "Warning: \${SOURCE} does not exist"`);
+    bashLines.push(`    printf '%s\\n' "Warning: \${SOURCE} does not exist"`);
     bashLines.push(`fi`);
     bashLines.push(``);
   });
@@ -157,17 +176,17 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `# eBay Hero Gemini Edition - ROLLBACK Script (Unix)`,
     `# Generated: ${timestamp}`,
     `# ==============================================================================`,
-    `BASE_DIR="${normBaseUnix}"`,
+    `BASE_DIR=${shSingleQuote(normBaseUnix)}`,
     `echo ">>> Rolling back..."`,
   ];
 
   items.slice().reverse().forEach((item) => {
-    const destDir = item.targetFolder.replace(/\\/g, '/');
-    const oldRel = item.relativeOldPath.replace(/\\/g, '/');
-    const newName = item.proposedName;
+    const destDir = stripControls(item.targetFolder).replace(/\\/g, '/');
+    const oldRel = stripControls(item.relativeOldPath).replace(/\\/g, '/');
+    const newName = stripControls(item.proposedName);
 
-    rollbackBashLines.push(`CURRENT="\${BASE_DIR}/${destDir}/${newName}"`);
-    rollbackBashLines.push(`ORIGINAL="\${BASE_DIR}/${oldRel}"`);
+    rollbackBashLines.push(`CURRENT="\${BASE_DIR}/"${shSingleQuote(`${destDir}/${newName}`)}`);
+    rollbackBashLines.push(`ORIGINAL="\${BASE_DIR}/"${shSingleQuote(oldRel)}`);
     rollbackBashLines.push(`if [ -f "\${CURRENT}" ]; then`);
     rollbackBashLines.push(`    mkdir -p "$(dirname "\${ORIGINAL}")"`);
     rollbackBashLines.push(`    mv -f "\${CURRENT}" "\${ORIGINAL}"`);
@@ -177,7 +196,14 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
   rollbackBashLines.push(`echo ">>> Rollback complete."`);
   const rollbackBash = rollbackBashLines.join('\n');
 
-  // 5. Python 3 Script (.py)
+  // 5. Python 3 Script (.py) - JSON-serialized data prevents any literal injection
+  const pyOperations = items.map((item) => ({
+    id: stripControls(item.id),
+    old_rel: stripControls(item.relativeOldPath),
+    dest_dir: stripControls(item.targetFolder),
+    new_name: stripControls(item.proposedName),
+  }));
+
   const pyLines: string[] = [
     `#!/usr/bin/env python3`,
     `"""`,
@@ -189,57 +215,45 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `import sys`,
     `import shutil`,
     `import json`,
-    `from datetime import datetime`,
+    `from datetime import datetime, timezone`,
     `from pathlib import Path`,
     ``,
-    `BASE_DIR = Path(r"${normBaseWin}")`,
-    `OPERATIONS = [`,
+    `BASE_DIR = Path(${JSON.stringify(normBaseWin)})`,
+    `OPERATIONS = json.loads(${JSON.stringify(JSON.stringify(pyOperations))})`,
+    ``,
+    `def main():`,
+    `    print(f">>> eBay Hero: Processing {len(OPERATIONS)} items in {BASE_DIR}")`,
+    `    if not BASE_DIR.exists():`,
+    `        print(f"Error: Base directory {BASE_DIR} does not exist.")`,
+    `        sys.exit(1)`,
+    `    `,
+    `    log = []`,
+    `    for idx, op in enumerate(OPERATIONS, 1):`,
+    `        src = BASE_DIR / op["old_rel"]`,
+    `        target_dir = BASE_DIR / op["dest_dir"]`,
+    `        target_dir.mkdir(parents=True, exist_ok=True)`,
+    `        dst = target_dir / op["new_name"]`,
+    `        `,
+    `        if src.exists():`,
+    `            if dst.exists() and dst != src:`,
+    `                stem = dst.stem`,
+    `                ext = dst.suffix`,
+    `                dst = target_dir / f"{stem}_COLLISION_{idx}{ext}"`,
+    `            shutil.move(str(src), str(dst))`,
+    `            print(f"[{idx}/{len(OPERATIONS)}] Moved: {src.name} -> {dst.name}")`,
+    `            log.append({"id": op["id"], "from": str(src), "to": str(dst), "status": "success", "time": datetime.now(timezone.utc).isoformat()})`,
+    `        else:`,
+    `            print(f"[{idx}/{len(OPERATIONS)}] Missing source: {src}")`,
+    `            log.append({"id": op["id"], "from": str(src), "to": str(dst), "status": "missing_source"})`,
+    `    `,
+    `    log_path = BASE_DIR / "rename_log.json"`,
+    `    with open(log_path, "w", encoding="utf-8") as f:`,
+    `        json.dump(log, f, indent=2)`,
+    `    print(f">>> Finished! Audit log written to {log_path}")`,
+    ``,
+    `if __name__ == "__main__":`,
+    `    main()`,
   ];
-
-  items.forEach((item) => {
-    pyLines.push(`    {`);
-    pyLines.push(`        "id": "${item.id}",`);
-    pyLines.push(`        "old_rel": r"${item.relativeOldPath}",`);
-    pyLines.push(`        "dest_dir": r"${item.targetFolder}",`);
-    pyLines.push(`        "new_name": r"${item.proposedName}",`);
-    pyLines.push(`    },`);
-  });
-
-  pyLines.push(`]`);
-  pyLines.push(``);
-  pyLines.push(`def main():`);
-  pyLines.push(`    print(f">>> eBay Hero: Processing {len(OPERATIONS)} items in {BASE_DIR}")`);
-  pyLines.push(`    if not BASE_DIR.exists():`);
-  pyLines.push(`        print(f"Error: Base directory {BASE_DIR} does not exist.")`);
-  pyLines.push(`        sys.exit(1)`);
-  pyLines.push(`    `);
-  pyLines.push(`    log = []`);
-  pyLines.push(`    for idx, op in enumerate(OPERATIONS, 1):`);
-  pyLines.push(`        src = BASE_DIR / op["old_rel"]`);
-  pyLines.push(`        target_dir = BASE_DIR / op["dest_dir"]`);
-  pyLines.push(`        target_dir.mkdir(parents=True, exist_ok=True)`);
-  pyLines.push(`        dst = target_dir / op["new_name"]`);
-  pyLines.push(`        `);
-  pyLines.push(`        if src.exists():`);
-  pyLines.push(`            # Collision handling`);
-  pyLines.push(`            if dst.exists() and dst != src:`);
-  pyLines.push(`                stem = dst.stem`);
-  pyLines.push(`                ext = dst.suffix`);
-  pyLines.push(`                dst = target_dir / f"{stem}_COLLISION_{idx}{ext}"`);
-  pyLines.push(`            shutil.move(str(src), str(dst))`);
-  pyLines.push(`            print(f"[{idx}/{len(OPERATIONS)}] Moved: {src.name} -> {dst.name}")`);
-  pyLines.push(`            log.append({"id": op["id"], "from": str(src), "to": str(dst), "status": "success", "time": datetime.utcnow().isoformat()})`);
-  pyLines.push(`        else:`);
-  pyLines.push(`            print(f"[{idx}/{len(OPERATIONS)}] Missing source: {src}")`);
-  pyLines.push(`            log.append({"id": op["id"], "from": str(src), "to": str(dst), "status": "missing_source"})`);
-  pyLines.push(`    `);
-  pyLines.push(`    log_path = BASE_DIR / "rename_log.json"`);
-  pyLines.push(`    with open(log_path, "w", encoding="utf-8") as f:`);
-  pyLines.push(`        json.dump(log, f, indent=2)`);
-  pyLines.push(`    print(f">>> Finished! Audit log written to {log_path}")`);
-  pyLines.push(``);
-  pyLines.push(`if __name__ == "__main__":`);
-  pyLines.push(`    main()`);
 
   const python = pyLines.join('\n');
 
@@ -251,19 +265,19 @@ export function generateScriptBundle(options: ScriptGenerationOptions) {
     `:: Generated: ${timestamp}`,
     `:: ==============================================================================`,
     `setlocal enabledelayedexpansion`,
-    `set "BASE_DIR=${normBaseWin}"`,
+    `set "BASE_DIR=${batSafe(normBaseWin)}"`,
     `echo Starting reorganization in: %BASE_DIR%`,
     ``,
   ];
 
   items.forEach((item, idx) => {
-    const destDir = item.targetFolder.replace(/\//g, '\\');
-    const oldRel = item.relativeOldPath.replace(/\//g, '\\');
-    const newName = item.proposedName;
+    const destDir = batSafe(item.targetFolder).replace(/\//g, '\\');
+    const oldRel = batSafe(item.relativeOldPath).replace(/\//g, '\\');
+    const newName = batSafe(item.proposedName);
 
     batLines.push(`if not exist "%BASE_DIR%\\${destDir}" mkdir "%BASE_DIR%\\${destDir}"`);
     batLines.push(`if exist "%BASE_DIR%\\${oldRel}" (`);
-    batLines.push(`    echo [${idx + 1}/${items.length}] Moving: ${item.originalName}`);
+    batLines.push(`    echo [${idx + 1}/${items.length}] Moving: ${batSafe(item.originalName)}`);
     batLines.push(`    move /Y "%BASE_DIR%\\${oldRel}" "%BASE_DIR%\\${destDir}\\${newName}" >nul`);
     batLines.push(`)`);
   });

@@ -278,16 +278,16 @@ export interface AdvancedPerformanceSettings {
 }
 
 export interface AiSettings {
-  provider: 'gemini' | 'ollama' | 'openai' | 'anthropic' | 'openrouter' | 'qwen' | 'custom';
-  geminiModel: 'gemini-3.8-flash' | 'gemini-3.1-pro-preview';
+  provider: 'gemini';
+  geminiModel: 'gemini-4-hydrogen' | 'gemini-4-neon' | 'gemini-4-carbon' | 'gemini-3.5-flash-lite';
   visionModel?: string;
   ocrModel?: string;
   temperature?: number;
   contextLimit?: number;
   enableThinking: boolean;
-  thinkingLevel: 'HIGH' | 'LOW';
-  localEndpoint: string;
-  localModelName: string;
+  thinkingLevel: 'HIGH' | 'MEDIUM' | 'LOW' | 'MINIMAL';
+  localEndpoint?: string;
+  localModelName?: string;
   batchConcurrency: number;
   analysisToggles?: AnalysisToggles;
   renamingSettings?: RenamingSettings;
@@ -401,13 +401,10 @@ export interface PluginExtension {
 }
 
 export interface PluginDiagnosticItem {
-  id: string;
+  pluginId: string;
   name: string;
-  version: string;
-  enabled: boolean;
-  fieldsCount: number;
-  healthy: boolean;
-  issues: string[];
+  status: 'ok' | 'warning' | 'error';
+  message: string;
 }
 
 // ==========================================
@@ -528,6 +525,7 @@ export interface OperationManifest {
   rejectedCount: number;
   executedCount: number;
   failedCount: number;
+  restoredCount?: number;
   rollbackLog: Array<{
     originalPath: string;
     movedPath: string;

@@ -39,6 +39,16 @@ import {
 import { EbayListingTemplate, CsvValidationResult } from '../../types/index.ts';
 import { MarketInsights } from '../ebay/MarketInsights.tsx';
 
+function sanitizeDescriptionHtml(rawHtml: string): string {
+  if (!rawHtml) return '';
+  return rawHtml
+    .replace(/<script[\s\S]*?>[\s\S]*?<\/script>/gi, '')
+    .replace(/<iframe[\s\S]*?>[\s\S]*?<\/iframe>/gi, '')
+    .replace(/<(object|embed|link|meta|base|form)[^>]*>/gi, '')
+    .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, '')
+    .replace(/(href|src)\s*=\s*["']\s*javascript:[^"']*["']/gi, '$1="#"');
+}
+
 export const EbayStudioView: React.FC = () => {
   const { 
     items, 
@@ -58,14 +68,13 @@ export const EbayStudioView: React.FC = () => {
 
   // eBay Integration state
   const [ebayStatus, setEbayStatus] = useState<{
-    connected: boolean;
+    isConfigured: boolean;
     environment: 'sandbox' | 'production';
-    hasCredentials: boolean;
-    tokenValid: boolean;
-    lastConnectedAt?: string;
+    hasUserOAuth: boolean;
+    lastConnectedAt?: string | null;
   } | null>(null);
   const [templates, setTemplates] = useState<EbayListingTemplate[]>([]);
-  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('tpl-cards');
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('trading-cards-standard');
   const [validationResult, setValidationResult] = useState<CsvValidationResult | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [showCredsModal, setShowCredsModal] = useState(false);
@@ -280,14 +289,14 @@ export const EbayStudioView: React.FC = () => {
             <span className="text-xs px-2.5 py-1 rounded-full bg-rose-500/10 text-rose-300 font-semibold border border-rose-500/20">
               Powerseller Engine
             </span>
-            {ebayStatus?.hasCredentials ? (
+            {ebayStatus?.isConfigured ? (
               <span className={`text-[11px] px-2.5 py-0.5 rounded-full font-bold border flex items-center gap-1 ${
-                ebayStatus.connected
+                ebayStatus.hasUserOAuth
                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                   : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
               }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${ebayStatus.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                <span>{ebayStatus.environment.toUpperCase()} {ebayStatus.connected ? 'ONLINE' : 'CONFIGURED'}</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${ebayStatus.hasUserOAuth ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                <span>{ebayStatus.environment.toUpperCase()} {ebayStatus.hasUserOAuth ? 'ONLINE' : 'CONFIGURED'}</span>
               </span>
             ) : (
               <span className="text-[11px] px-2.5 py-0.5 rounded-full font-bold bg-slate-800 text-slate-400 border border-slate-700">
@@ -358,14 +367,14 @@ export const EbayStudioView: React.FC = () => {
               {validationResult.missingRequiredFields.length > 0 && (
                 <ul className="mt-1 space-y-0.5 text-[11px] text-rose-300">
                   {validationResult.missingRequiredFields.map((err, i) => (
-                    <li key={i}>• Item #{err.rowIndex + 1} ({err.sku}): {err.message}</li>
+                    <li key={i}>• Item #{err.rowIndex} ({err.sku}): {err.message}</li>
                   ))}
                 </ul>
               )}
               {validationResult.warnings.length > 0 && (
                 <ul className="mt-1 space-y-0.5 text-[11px] text-amber-300">
                   {validationResult.warnings.map((w, i) => (
-                    <li key={i}>• Warning (#{w.rowIndex + 1}): {w.message}</li>
+                    <li key={i}>• Warning (#{w.rowIndex}): {w.message}</li>
                   ))}
                 </ul>
               )}
@@ -812,7 +821,7 @@ export const EbayStudioView: React.FC = () => {
 
             {previewTab === 'visual' ? (
               <div className="bg-white rounded-lg p-6 min-h-[300px] max-h-[420px] overflow-y-auto text-slate-900 shadow-inner">
-                <div dangerouslySetInnerHTML={{ __html: draft.descriptionHtml }} />
+                <div dangerouslySetInnerHTML={{ __html: sanitizeDescriptionHtml(draft.descriptionHtml) }} />
               </div>
             ) : (
               <textarea

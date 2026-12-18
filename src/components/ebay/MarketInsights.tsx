@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { 
   Sparkles, 
   TrendingUp, 
@@ -10,19 +10,22 @@ import {
   CheckCircle2, 
   RefreshCw, 
   ShieldCheck, 
-  ExternalLink, 
   Info, 
   Zap, 
   Award, 
   Eye, 
-  HelpCircle,
   Calendar,
-  Layers,
   BarChart3,
   Check
 } from 'lucide-react';
-import { ImageItem, EbayListingDraft, MarketInsightsData, HistoricalSoldComp } from '../../types/index.ts';
+import { ImageItem, EbayListingDraft, MarketInsightsData } from '../../types/index.ts';
 import { getMarketInsights } from '../../services/api.ts';
+import { useApp } from '../../context/AppContext.tsx';
+
+const formatNum = (value: unknown, digits = 2, fallback = '0.00'): string => {
+  const n = typeof value === 'number' ? value : Number(value);
+  return Number.isFinite(n) ? n.toFixed(digits) : fallback;
+};
 
 interface MarketInsightsProps {
   item: ImageItem;
@@ -35,28 +38,23 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
   draft,
   onApplyPricing,
 }) => {
+  const { aiSettings } = useApp();
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [insights, setInsights] = useState<MarketInsightsData | null>(null);
   const [selectedFormatFilter, setSelectedFormatFilter] = useState<'all' | 'Buy It Now' | 'Auction'>('all');
   const [appliedRecently, setAppliedRecently] = useState(false);
-  const [lastItemId, setLastItemId] = useState<string | null>(null);
+  const requestSeqRef = useRef(0);
 
-  // Automatically fetch market insights when selected item changes, or use item's cached analysis
-  useEffect(() => {
-    if (item.id !== lastItemId) {
-      setLastItemId(item.id);
-      fetchInsightsForItem(item);
-    }
-  }, [item.id]);
-
-  const fetchInsightsForItem = async (targetItem: ImageItem) => {
+  const fetchInsightsForItem = useCallback(async (targetItem: ImageItem) => {
+    const seq = ++requestSeqRef.current;
     setLoading(true);
     setError(null);
+    setInsights(null);
 
     try {
       let base64 = targetItem.previewUrl || '';
-      
+
       // If previewUrl is a blob URL, read it as base64
       if (base64.startsWith('blob:')) {
         try {
@@ -80,7 +78,8 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
         assetId,
         mimeType: targetItem.mimeType || 'image/jpeg',
         originalFilename: targetItem.originalName,
-        model: 'gemini-3.8-flash',
+        model: aiSettings.geminiModel,
+        enableThinking: aiSettings.enableThinking,
         collectibleDetails: {
           title: draft?.title || targetItem.proposedName || targetItem.originalName,
           category: targetItem.analysis?.category || draft?.primaryCategoryName || 'Collectibles',
@@ -93,14 +92,28 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
         },
       });
 
-      setInsights(result);
+      if (seq === requestSeqRef.current) {
+        setInsights(result);
+      }
     } catch (err: any) {
       console.error('Failed to get Market Insights:', err);
-      setError(err.message || 'Failed to fetch market insights with Gemini Vision');
+      if (seq === requestSeqRef.current) {
+        setError(err.message || 'Failed to fetch market insights with Gemini Vision');
+      }
     } finally {
-      setLoading(false);
+      if (seq === requestSeqRef.current) {
+        setLoading(false);
+      }
     }
-  };
+  }, [aiSettings.enableThinking, aiSettings.geminiModel, draft]);
+
+  // Automatically fetch market insights when selected item changes
+  useEffect(() => {
+    fetchInsightsForItem(item);
+    return () => {
+      requestSeqRef.current += 1;
+    };
+  }, [item.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleApplyPricing = () => {
     if (!insights) return;
@@ -213,13 +226,13 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
                     <div>
                       <span className="text-xs text-slate-400 mr-1.5">Buy It Now:</span>
                       <span className="text-2xl font-bold font-mono text-emerald-400">
-                        ${insights.recommendedPriceBin.toFixed(2)}
+                        ${formatNum(insights.recommendedPriceBin, 2)}
                       </span>
                     </div>
                     <div>
                       <span className="text-xs text-slate-400 mr-1.5">Starting Bid:</span>
                       <span className="text-lg font-bold font-mono text-slate-200">
-                        ${insights.recommendedStartingBid.toFixed(2)}
+                        ${formatNum(insights.recommendedStartingBid, 2)}
                       </span>
                     </div>
 
@@ -276,25 +289,25 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
                   <div className="p-2 rounded-lg bg-slate-900 border border-slate-800/90 text-center">
                     <span className="block text-[10px] text-slate-400">Quick Liquidation</span>
                     <span className="text-sm font-bold font-mono text-slate-300">
-                      ${insights.estimatedRange.low.toFixed(0)}
+                      ${formatNum(insights.estimatedRange?.low, 0, '0')}
                     </span>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-900 border border-amber-500/30 text-center ring-1 ring-amber-500/20">
                     <span className="block text-[10px] text-amber-400 font-semibold">Fair Market (Median)</span>
                     <span className="text-sm font-bold font-mono text-amber-300">
-                      ${insights.estimatedRange.median.toFixed(0)}
+                      ${formatNum(insights.estimatedRange?.median, 0, '0')}
                     </span>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-900 border border-slate-800/90 text-center">
                     <span className="block text-[10px] text-slate-400">Top Retail</span>
                     <span className="text-sm font-bold font-mono text-slate-300">
-                      ${insights.estimatedRange.high.toFixed(0)}
+                      ${formatNum(insights.estimatedRange?.high, 0, '0')}
                     </span>
                   </div>
                   <div className="p-2 rounded-lg bg-slate-900 border border-emerald-500/30 text-center">
                     <span className="block text-[10px] text-emerald-400">PSA 10 / Peak</span>
                     <span className="text-sm font-bold font-mono text-emerald-300">
-                      ${insights.estimatedRange.peak.toFixed(0)}
+                      ${formatNum(insights.estimatedRange?.peak, 0, '0')}
                     </span>
                   </div>
                 </div>
@@ -442,7 +455,7 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
 
                     <div className="text-right shrink-0">
                       <span className="text-sm font-bold font-mono text-emerald-400">
-                        ${comp.price.toFixed(2)}
+                        ${formatNum(comp.price, 2)}
                       </span>
                       <span className="block text-[9px] text-slate-500 font-mono">
                         {comp.source}
@@ -481,7 +494,7 @@ export const MarketInsights: React.FC<MarketInsightsProps> = ({
                         <span className="text-amber-400 font-mono">{gm.multiplier}</span>
                       </div>
                       <div className="text-base font-bold font-mono text-white">
-                        ${gm.price.toFixed(0)}
+                        ${formatNum(gm.price, 0, '0')}
                       </div>
                       <div className="text-[9px] text-slate-400 truncate" title={gm.roiVsGradingCost}>
                         {gm.roiVsGradingCost}

@@ -276,7 +276,7 @@ export class FileOrganizer {
    * Reverses an executed manifest using the rollback log.
    */
   static async rollbackManifest(manifest: OperationManifest): Promise<OperationManifest> {
-    const updated = { ...manifest };
+    const updated = { ...manifest, restoredCount: 0 };
 
     for (const entry of updated.rollbackLog) {
       if (entry.restored) continue;
@@ -285,6 +285,7 @@ export class FileOrganizer {
           fs.mkdirSync(path.dirname(entry.originalPath), { recursive: true });
           fs.renameSync(entry.movedPath, entry.originalPath);
           entry.restored = true;
+          updated.restoredCount++;
         }
       } catch (err) {
         console.error(`Rollback error restoring ${entry.movedPath} -> ${entry.originalPath}:`, err);

@@ -13,11 +13,10 @@ import { getEbayStatus, saveEbayCredentials, testEbayConnection } from '../../se
 
 export const EbayConnectionCard: React.FC = () => {
   const [status, setStatus] = useState<{
-    connected: boolean;
+    isConfigured: boolean;
     environment: 'sandbox' | 'production';
-    hasCredentials: boolean;
-    tokenValid: boolean;
-    lastConnectedAt?: string;
+    hasUserOAuth: boolean;
+    lastConnectedAt?: string | null;
   } | null>(null);
 
   const [clientId, setClientId] = useState('');
@@ -87,14 +86,14 @@ export const EbayConnectionCard: React.FC = () => {
           <div className="flex items-center gap-2">
             <ShoppingBag className="w-5 h-5 text-rose-400" />
             <h3 className="text-sm font-bold text-white">eBay Developer API & Marketplace Integration</h3>
-            {status?.hasCredentials ? (
+            {status?.isConfigured ? (
               <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border flex items-center gap-1 ${
-                status.connected
+                status.hasUserOAuth
                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                   : 'bg-amber-500/10 text-amber-400 border-amber-500/30'
               }`}>
-                <span className={`w-1.5 h-1.5 rounded-full ${status.connected ? 'bg-emerald-400' : 'bg-amber-400'}`} />
-                <span>{status.environment.toUpperCase()} {status.connected ? 'ONLINE' : 'CONFIGURED'}</span>
+                <span className={`w-1.5 h-1.5 rounded-full ${status.hasUserOAuth ? 'bg-emerald-400' : 'bg-amber-400'}`} />
+                <span>{status.environment.toUpperCase()} {status.hasUserOAuth ? 'ONLINE' : 'CONFIGURED'}</span>
               </span>
             ) : (
               <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-slate-400 border border-slate-700">
@@ -108,7 +107,7 @@ export const EbayConnectionCard: React.FC = () => {
         </div>
 
         <div className="flex items-center gap-2">
-          {status?.hasCredentials && (
+          {status?.isConfigured && (
             <button
               onClick={handleTest}
               disabled={testing}
@@ -123,7 +122,7 @@ export const EbayConnectionCard: React.FC = () => {
             onClick={() => setShowForm(!showForm)}
             className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold cursor-pointer"
           >
-            {showForm ? 'Hide Form' : status?.hasCredentials ? 'Update Keys' : 'Configure Credentials'}
+            {showForm ? 'Hide Form' : status?.isConfigured ? 'Update Keys' : 'Configure Credentials'}
           </button>
         </div>
       </div>

@@ -53,10 +53,8 @@ const ASPECT_PRESETS: Array<{ id: NonNullable<ImageCropArea['aspectPreset']>; la
 export const ImageEditorModal: React.FC = () => {
   const { editingImage, setEditingImage, saveImageRevision, itemGroups, updateItemGroup } = useApp();
 
-  if (!editingImage) return null;
-
-  // Initial state from previous revision or defaults
-  const initialRevision = editingImage.editRevision;
+  // Initial state from previous revision or defaults (must run unconditionally before early return)
+  const initialRevision = editingImage?.editRevision;
   const [rotation, setRotation] = useState<number>(initialRevision?.rotation || 0);
   const [straightenAngle, setStraightenAngle] = useState<number>(initialRevision?.straightenAngle || 0);
   const [flipH, setFlipH] = useState<boolean>(initialRevision?.flipH || false);
@@ -82,10 +80,33 @@ export const ImageEditorModal: React.FC = () => {
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
 
+  useEffect(() => {
+    if (!editingImage) return;
+    const rev = editingImage.editRevision;
+    const initState: HistoryState = {
+      rotation: rev?.rotation || 0,
+      straightenAngle: rev?.straightenAngle || 0,
+      flipH: rev?.flipH || false,
+      flipV: rev?.flipV || false,
+      crop: rev?.crop || { x: 0, y: 0, width: 100, height: 100, aspectPreset: 'free' },
+      adjustments: rev?.adjustments || { ...DEFAULT_ADJUSTMENTS },
+    };
+    setRotation(initState.rotation);
+    setStraightenAngle(initState.straightenAngle);
+    setFlipH(initState.flipH);
+    setFlipV(initState.flipV);
+    setCrop(initState.crop!);
+    setAdjustments(initState.adjustments);
+    setHistory([initState]);
+    setHistoryIndex(0);
+  }, [editingImage]);
+
   const pushHistory = useCallback((nextState: HistoryState) => {
     setHistory(prev => [...prev.slice(0, historyIndex + 1), nextState]);
     setHistoryIndex(prev => prev + 1);
   }, [historyIndex]);
+
+  if (!editingImage) return null;
 
   const handleUndo = () => {
     if (historyIndex > 0) {

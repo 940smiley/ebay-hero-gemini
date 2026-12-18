@@ -9,7 +9,7 @@ import { requireCsrfHeader } from '../google/routes.ts';
 import { ManagedLibrary } from '../library.ts';
 import { GoogleAccountService } from '../google/accounts.ts';
 import { serverLogger, ServerLogLevel } from '../logger.ts';
-import { analyzeMarketInsightsWithGemini } from '../gemini.ts';
+import { analyzeMarketInsightsWithGemini, DEFAULT_GEMINI_MODEL } from '../gemini.ts';
 
 export interface ApiRoutesDeps {
   aiService: AiService;
@@ -17,11 +17,12 @@ export interface ApiRoutesDeps {
   pluginRegistry: PluginRegistry;
   library?: ManagedLibrary;
   googleAccounts?: GoogleAccountService;
+  dataDir?: string;
 }
 
 export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
   const router = express.Router();
-  const { aiService, ebayService, pluginRegistry, library, googleAccounts } = deps;
+  const { aiService, ebayService, pluginRegistry, library, googleAccounts, dataDir } = deps;
 
   router.use(express.json({ limit: '60mb' }));
   router.use(requireCsrfHeader);
@@ -32,7 +33,7 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
   router.post('/ai/analyze', async (req: Request, res: Response) => {
     const opId = serverLogger.generateId('ai-op');
     try {
-      const { imageBase64, mimeType, originalFilename, provider, model, temperature, enableThinking, assetId } = req.body;
+      const { imageBase64, mimeType, originalFilename, model, enableThinking, thinkingLevel, assetId } = req.body;
       if (!imageBase64 && !assetId) {
         res.status(400).json({ error: 'Missing imageBase64 or assetId' });
         return;
@@ -62,8 +63,8 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
 
       serverLogger.info('Gemini Vision', 'analyze_request', `Initiating AI analysis for ${originalFilename}`, {
         operationId: opId,
-        provider: provider || 'gemini',
-        details: { model, mimeType: resolvedMimeType },
+        provider: 'gemini',
+        details: { model: model || DEFAULT_GEMINI_MODEL, mimeType: resolvedMimeType },
       });
 
       // Automatically inject active domain prompt extensions from enabled plugins
@@ -74,10 +75,10 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
         imageBase64: resolvedBase64,
         mimeType: resolvedMimeType,
         originalFilename: originalFilename || 'unknown_item.jpg',
-        provider: provider || 'gemini',
+        provider: 'gemini',
         model,
-        temperature,
         enableThinking: Boolean(enableThinking),
+        thinkingLevel,
         pluginPromptExtension,
       });
 
@@ -126,7 +127,7 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
 
       serverLogger.info('Gemini Vision', 'market_insights_request', `Generating Market Insights for ${originalFilename || 'collectible'}`, {
         operationId: opId,
-        details: { model: model || 'gemini-3.8-flash' },
+        details: { model: model || DEFAULT_GEMINI_MODEL },
       });
 
       const startTime = Date.now();
@@ -134,7 +135,7 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
         imageBase64: resolvedBase64,
         mimeType: resolvedMimeType,
         originalFilename: originalFilename || 'collectible.jpg',
-        model: model || 'gemini-3.8-flash',
+        model: model || DEFAULT_GEMINI_MODEL,
         enableThinking: Boolean(enableThinking),
         collectibleDetails,
       });
@@ -273,7 +274,8 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
     }
 
     const csvContent = ebayService.generateFileExchangeCsv(rows);
-    const downloadName = filename || `ebay_file_exchange_${Date.now()}.csv`;
+    const rawName = typeof filename === 'string' && filename.trim() ? filename.trim() : `ebay_file_exchange_${Date.now()}.csv`;
+    const downloadName = path.basename(rawName).replace(/[^a-zA-Z0-9._-]/g, '_');
 
     res.setHeader('Content-Type', 'text/csv; charset=utf-8');
     res.setHeader('Content-Disposition', `attachment; filename="${downloadName}"`);
@@ -454,8 +456,10 @@ export function createExtendedApiRouter(deps: ApiRoutesDeps): Router {
     // 6. Managed Image Library Storage
     try {
       if (library) {
-        // Test write & read on data/library directory
-        const testFile = path.join(process.cwd(), 'data', 'library', '.health-probe');
+        const resolvedDataDir = dataDir || path.resolve(process.env.EBAY_HERO_DATA_DIR || path.join(process.cwd(), 'data'));
+        const libDir = path.join(resolvedDataDir, 'library');
+        fs.mkdirSync(libDir, { recursive: true });
+        const testFile = path.join(libDir, '.health-probe');
         fs.writeFileSync(testFile, 'ok');
         fs.unlinkSync(testFile);
         results.push({

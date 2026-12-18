@@ -15,7 +15,7 @@ CREATE TABLE IF NOT EXISTS users (
     role VARCHAR(50) DEFAULT 'seller' CHECK (role IN ('admin', 'seller', 'curator', 'viewer')),
     google_drive_root_path VARCHAR(1024),
     drive_mode VARCHAR(20) DEFAULT 'stream' CHECK (drive_mode IN ('stream', 'mirror', 'custom')),
-    gemini_model_preference VARCHAR(100) DEFAULT 'gemini-3.8-flash',
+    gemini_model_preference VARCHAR(100) DEFAULT 'gemini-4-hydrogen',
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
