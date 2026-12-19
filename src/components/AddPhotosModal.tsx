@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef } from 'react';
 import { 
   X, 
   HardDrive, 
@@ -9,7 +9,8 @@ import {
   ArrowLeft,
   FolderTree,
   UploadCloud,
-  CheckCircle2
+  CheckCircle2,
+  Camera
 } from 'lucide-react';
 import { useApp } from '../context/AppContext.tsx';
 import { GoogleDrivePicker } from './pickers/GoogleDrivePicker.tsx';
@@ -27,6 +28,7 @@ export type ImportSourceType = 'google_drive' | 'google_photos' | 'local_files' 
 export const AddPhotosModal: React.FC<AddPhotosModalProps> = ({ isOpen, onClose }) => {
   const { addItems } = useApp();
   const [activeSource, setActiveSource] = useState<ImportSourceType | null>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
 
   if (!isOpen) return null;
 
@@ -38,9 +40,50 @@ export const AddPhotosModal: React.FC<AddPhotosModalProps> = ({ isOpen, onClose 
     onClose();
   };
 
+  const handleCameraCapture = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = e.target.files;
+    if (!files || files.length === 0) return;
+
+    const imported: ImageItem[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const file = files[i];
+      const previewUrl = URL.createObjectURL(file);
+      const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+      const filename = file.name || `camera_snap_${timestamp}_${i + 1}.jpg`;
+      
+      imported.push({
+        id: `camera-${Date.now()}-${i}-${Math.random().toString(36).substring(2, 7)}`,
+        originalName: filename,
+        originalPath: `Camera Capture/${filename}`,
+        fileSize: file.size,
+        mimeType: file.type || 'image/jpeg',
+        previewUrl,
+        proposedName: filename,
+        proposedFolder: 'Inventory/Collectibles',
+        status: 'pending',
+        confidence: 0,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+        sourceType: 'local_folder',
+      });
+    }
+
+    handleImportComplete(imported);
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-4 animate-in fade-in duration-150">
-      <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-6xl h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-2 sm:p-4 animate-in fade-in duration-150">
+      <div className="bg-slate-900 border border-slate-800 rounded-xl sm:rounded-2xl w-full max-w-6xl h-[94dvh] sm:h-[92vh] flex flex-col shadow-2xl overflow-hidden">
+        {/* Hidden Camera Input for Android & iOS */}
+        <input
+          ref={cameraInputRef}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          multiple
+          className="hidden"
+          onChange={handleCameraCapture}
+        />
         
         {/* Top Header */}
         <div className="p-4 px-6 border-b border-slate-800 flex items-center justify-between bg-slate-950">

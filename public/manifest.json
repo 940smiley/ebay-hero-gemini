@@ -1,0 +1,53 @@
+{
+  "id": "/",
+  "name": "eBay Hero Gemini Edition",
+  "short_name": "eBay Hero",
+  "description": "AI-powered collectibles, photo management, intelligent rename, local sync, and eBay e-commerce listing assistant powered by Gemini Vision.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#020617",
+  "theme_color": "#020617",
+  "categories": ["shopping", "business", "productivity", "utilities"],
+  "icons": [
+    {
+      "src": "/icons/icon-192.svg",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/icon-maskable-512.svg",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "maskable"
+    }
+  ],
+  "shortcuts": [
+    {
+      "name": "Batch Scan",
+      "short_name": "Scan",
+      "description": "Analyze collectibles with Gemini Vision",
+      "url": "/#analyzer"
+    },
+    {
+      "name": "eBay Studio",
+      "short_name": "eBay",
+      "description": "Draft eBay listings & view comps",
+      "url": "/#ebay-studio"
+    },
+    {
+      "name": "Collectibles Vault",
+      "short_name": "Vault",
+      "description": "View inventory & grades",
+      "url": "/#collectibles"
+    }
+  ]
+}

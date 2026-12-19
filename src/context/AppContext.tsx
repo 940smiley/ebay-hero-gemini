@@ -125,6 +125,8 @@ interface AppContextType {
   syncManifestToGoogleDrive: () => Promise<void>;
   isCloudPickerOpen: boolean;
   setIsCloudPickerOpen: (open: boolean) => void;
+  isMobileMenuOpen: boolean;
+  setIsMobileMenuOpen: (open: boolean) => void;
 }
 
 const AppContext = createContext<AppContextType | undefined>(undefined);
@@ -850,6 +852,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [googleAccessToken, setGoogleAccessToken] = useState<string | null>(null);
   const [isGoogleSigningIn, setIsGoogleSigningIn] = useState(false);
   const [isCloudPickerOpen, setIsCloudPickerOpen] = useState(false);
+  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   useEffect(() => {
     // Listen for Firebase auth state changes
@@ -1024,6 +1027,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         syncManifestToGoogleDrive,
         isCloudPickerOpen,
         setIsCloudPickerOpen,
+        isMobileMenuOpen,
+        setIsMobileMenuOpen,
       }}
     >
       {children}

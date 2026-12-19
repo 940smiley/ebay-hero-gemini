@@ -10,7 +10,8 @@ import {
   Trash2, 
   FolderTree,
   XCircle,
-  FileWarning
+  FileWarning,
+  Camera
 } from 'lucide-react';
 import { ImageItem } from '../../types/index.ts';
 import { logger } from '../../services/logger.ts';
@@ -85,6 +86,7 @@ export const LocalFilePicker: React.FC<LocalFilePickerProps> = ({
   // Hidden inputs & abort controller
   const directoryInputRef = useRef<HTMLInputElement>(null);
   const filesInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const abortControllerRef = useRef<AbortController | null>(null);
   const stagedUrlsRef = useRef<Set<string>>(new Set());
 
@@ -473,10 +475,20 @@ export const LocalFilePicker: React.FC<LocalFilePickerProps> = ({
           <button
             onClick={() => filesInputRef.current?.click()}
             disabled={isUploading}
-            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-2 shadow-md shadow-emerald-600/20 cursor-pointer"
+            className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-extrabold text-xs flex items-center gap-2 shadow-md shadow-emerald-600/20 cursor-pointer min-h-[44px]"
           >
             <ImageIcon className="w-4 h-4" />
-            <span>Import from Computer (Select Files)</span>
+            <span>Select Files</span>
+          </button>
+
+          <button
+            onClick={() => cameraInputRef.current?.click()}
+            disabled={isUploading}
+            className="px-4 py-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 disabled:opacity-50 text-slate-950 font-extrabold text-xs flex items-center gap-2 shadow-md shadow-amber-500/20 cursor-pointer min-h-[44px]"
+            title="Snap photos using mobile camera or webcam"
+          >
+            <Camera className="w-4 h-4 stroke-[2.5]" />
+            <span>Camera (Take Photo)</span>
           </button>
 
           {/* Hidden Inputs */}
@@ -495,6 +507,15 @@ export const LocalFilePicker: React.FC<LocalFilePickerProps> = ({
             type="file"
             multiple
             accept="image/*,.cr2,.nef,.arw,.dng"
+            className="hidden"
+            onChange={handleFilesInputChange}
+          />
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            multiple
             className="hidden"
             onChange={handleFilesInputChange}
           />

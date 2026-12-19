@@ -48,7 +48,7 @@ export const Sidebar: React.FC = () => {
   ] as const;
 
   return (
-    <aside className="w-64 border-r border-slate-800 bg-slate-950 flex flex-col justify-between select-none">
+    <aside className="hidden md:flex w-64 border-r border-slate-800 bg-slate-950 flex-col justify-between select-none shrink-0">
       <div className="py-4">
         {/* Quick Add Photos Button */}
         <div className="px-3 mb-4">
